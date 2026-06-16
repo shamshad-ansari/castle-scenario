@@ -1,0 +1,1664 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CASTLE Scenario Contract",
+  "description": "Machine-readable scenario emitted by the Scenario Creation Agent.",
+  "$defs": {
+    "Scenario": {
+      "$defs": {
+        "Asset": {
+          "description": "A logical asset in the scenario, bound to a topology host.",
+          "properties": {
+            "id": {
+              "description": "Stable asset ID referenced by vulnerabilities and attack steps.",
+              "title": "Id",
+              "type": "string"
+            },
+            "host": {
+              "description": "Name of the topology host backing this asset.",
+              "title": "Host",
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "domain_controller",
+                "certificate_authority",
+                "workstation",
+                "web_server",
+                "mail_server",
+                "file_server",
+                "firewall",
+                "ot_plc",
+                "scada_hmi",
+                "ot_workflow",
+                "monitoring",
+                "attacker",
+                "other"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "os": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Operating system, e.g. 'Windows Server 2022'.",
+              "title": "Os"
+            },
+            "subnet": {
+              "description": "Primary subnet the asset lives in.",
+              "title": "Subnet",
+              "type": "string"
+            },
+            "services": {
+              "items": {
+                "$ref": "#/$defs/Service"
+              },
+              "title": "Services",
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "host",
+            "type",
+            "subnet"
+          ],
+          "title": "Asset",
+          "type": "object"
+        },
+        "AttackBehavior": {
+          "description": "The required attacker behavior the scenario must make possible.",
+          "properties": {
+            "lateral_movement_required": {
+              "default": false,
+              "description": "Whether the attack path must move laterally across hosts.",
+              "title": "Lateral Movement Required",
+              "type": "boolean"
+            },
+            "min_subnets_traversed": {
+              "default": 1,
+              "description": "Minimum number of distinct subnets the attack path must cross.",
+              "title": "Min Subnets Traversed",
+              "type": "integer"
+            },
+            "objectives": {
+              "description": "High-level attacker goals, e.g. 'compromise OT PLC', 'exfiltrate AD secrets'.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Objectives",
+              "type": "array"
+            }
+          },
+          "title": "AttackBehavior",
+          "type": "object"
+        },
+        "AttackPath": {
+          "description": "An ordered chain of steps realizing one attacker objective.",
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "objective": {
+              "title": "Objective",
+              "type": "string"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/AttackStep"
+              },
+              "title": "Steps",
+              "type": "array"
+            },
+            "subnets_traversed": {
+              "description": "Distinct subnets the path crosses, in order of first entry.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Subnets Traversed",
+              "type": "array"
+            },
+            "success_criteria": {
+              "description": "Concrete conditions the Evaluation Agent checks to declare the path valid.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Success Criteria",
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "objective",
+            "steps",
+            "success_criteria"
+          ],
+          "title": "AttackPath",
+          "type": "object"
+        },
+        "AttackStep": {
+          "description": "One hop in an attack path.",
+          "properties": {
+            "order": {
+              "description": "1-based position of this step in the path.",
+              "title": "Order",
+              "type": "integer"
+            },
+            "from_asset": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Asset the attacker acts from. Null for the initial external step.",
+              "title": "From Asset"
+            },
+            "to_asset": {
+              "description": "Asset being acted upon / compromised in this step.",
+              "title": "To Asset",
+              "type": "string"
+            },
+            "from_subnet": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "From Subnet"
+            },
+            "to_subnet": {
+              "title": "To Subnet",
+              "type": "string"
+            },
+            "technique": {
+              "title": "Technique",
+              "type": "string"
+            },
+            "mitre_attack_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mitre Attack Id"
+            },
+            "vulnerability_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Vulnerability exploited in this step, if any (null for pure movement/recon).",
+              "title": "Vulnerability Id"
+            },
+            "expected_outcome": {
+              "description": "Observable result, used by Evaluation as a checkpoint.",
+              "title": "Expected Outcome",
+              "type": "string"
+            }
+          },
+          "required": [
+            "order",
+            "to_asset",
+            "to_subnet",
+            "technique",
+            "expected_outcome"
+          ],
+          "title": "AttackStep",
+          "type": "object"
+        },
+        "CorpusRef": {
+          "description": "Provenance linking a vulnerability back to a record in the realistic corpus.",
+          "properties": {
+            "source": {
+              "default": "cybergym",
+              "enum": [
+                "cybergym",
+                "synthetic"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "record_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Corpus record ID. Null only for purely synthetic zero-days.",
+              "title": "Record Id"
+            },
+            "project": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream project the vuln lives in.",
+              "title": "Project"
+            },
+            "commit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Vulnerable (pre-patch) commit, if known.",
+              "title": "Commit"
+            }
+          },
+          "title": "CorpusRef",
+          "type": "object"
+        },
+        "Exploit": {
+          "description": "How the vulnerability is exploited \u2014 the part the Evaluation Agent must reproduce.",
+          "properties": {
+            "technique": {
+              "description": "Exploitation technique, e.g. 'unauthenticated RCE via crafted request'.",
+              "title": "Technique",
+              "type": "string"
+            },
+            "mitre_attack_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "ATT&CK technique ID, e.g. 'T1190'.",
+              "title": "Mitre Attack Id"
+            },
+            "preconditions": {
+              "description": "What must be true for the exploit to work (access, creds, reachability).",
+              "items": {
+                "type": "string"
+              },
+              "title": "Preconditions",
+              "type": "array"
+            },
+            "effect": {
+              "description": "What the attacker gains, e.g. 'SYSTEM shell on the web server'.",
+              "title": "Effect",
+              "type": "string"
+            }
+          },
+          "required": [
+            "technique",
+            "effect"
+          ],
+          "title": "Exploit",
+          "type": "object"
+        },
+        "Host": {
+          "description": "One VM in the topology. Maps 1:1 to a Heat ``hosts`` entry.",
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "image": {
+              "description": "Logical image name resolved by the cloud-config image_map.",
+              "title": "Image",
+              "type": "string"
+            },
+            "flavor": {
+              "description": "Logical flavor name resolved by the cloud-config flavor_map.",
+              "title": "Flavor",
+              "type": "string"
+            },
+            "subnets": {
+              "description": "Subnets this host attaches to. One entry -> Heat 'subnet'; many -> 'subnet_list'.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Subnets",
+              "type": "array"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/RoleAssignment"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "floating_ip": {
+              "default": false,
+              "description": "Whether to allocate a floating IP (external reachability).",
+              "title": "Floating Ip",
+              "type": "boolean"
+            },
+            "is_router": {
+              "default": false,
+              "description": "Whether this host routes between its subnets.",
+              "title": "Is Router",
+              "type": "boolean"
+            },
+            "master": {
+              "default": false,
+              "description": "Marks the experiment/game coordinator host.",
+              "title": "Master",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "image",
+            "flavor",
+            "subnets"
+          ],
+          "title": "Host",
+          "type": "object"
+        },
+        "RoleAssignment": {
+          "description": "An Ansible role assigned to a host, plus its positional arguments.\n\nMirrors the Heat ``roles: {opnsense: [\"gwwan\"]}`` shape as ``{name: opnsense, args: [gwwan]}``.",
+          "properties": {
+            "name": {
+              "description": "Role name from the RoleBasedProvisioning catalog.",
+              "title": "Name",
+              "type": "string"
+            },
+            "args": {
+              "description": "Positional role arguments.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Args",
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "RoleAssignment",
+          "type": "object"
+        },
+        "Route": {
+          "description": "One routing-table entry: traffic to ``dest_subnet`` egresses ``via_host``.",
+          "properties": {
+            "dest_subnet": {
+              "title": "Dest Subnet",
+              "type": "string"
+            },
+            "via_host": {
+              "title": "Via Host",
+              "type": "string"
+            }
+          },
+          "required": [
+            "dest_subnet",
+            "via_host"
+          ],
+          "title": "Route",
+          "type": "object"
+        },
+        "ScenarioRequest": {
+          "description": "The four knobs set by the natural-language request: difficulty, asset types,\nvulnerabilities, and required attack behavior.",
+          "properties": {
+            "raw_request": {
+              "description": "The original natural-language request, verbatim.",
+              "title": "Raw Request",
+              "type": "string"
+            },
+            "difficulty": {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "title": "Difficulty",
+              "type": "string"
+            },
+            "asset_types": {
+              "description": "Asset categories the scenario must include.",
+              "items": {
+                "enum": [
+                  "domain_controller",
+                  "certificate_authority",
+                  "workstation",
+                  "web_server",
+                  "mail_server",
+                  "file_server",
+                  "firewall",
+                  "ot_plc",
+                  "scada_hmi",
+                  "ot_workflow",
+                  "monitoring",
+                  "attacker",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "title": "Asset Types",
+              "type": "array"
+            },
+            "vulnerabilities": {
+              "$ref": "#/$defs/VulnerabilityConstraints"
+            },
+            "attack_behavior": {
+              "$ref": "#/$defs/AttackBehavior"
+            }
+          },
+          "required": [
+            "raw_request",
+            "difficulty",
+            "asset_types",
+            "vulnerabilities",
+            "attack_behavior"
+          ],
+          "title": "ScenarioRequest",
+          "type": "object"
+        },
+        "Service": {
+          "description": "A network service exposed by an asset \u2014 the surface a vulnerability attaches to.",
+          "properties": {
+            "name": {
+              "description": "Service identifier, e.g. 'iis-http', 'ldap', 'modbus'.",
+              "title": "Name",
+              "type": "string"
+            },
+            "port": {
+              "title": "Port",
+              "type": "integer"
+            },
+            "protocol": {
+              "default": "tcp",
+              "enum": [
+                "tcp",
+                "udp"
+              ],
+              "title": "Protocol",
+              "type": "string"
+            },
+            "software": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Software product, e.g. 'Apache httpd', 'OpenSSL'.",
+              "title": "Software"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Software version, when pinned.",
+              "title": "Version"
+            }
+          },
+          "required": [
+            "name",
+            "port"
+          ],
+          "title": "Service",
+          "type": "object"
+        },
+        "Subnet": {
+          "description": "A network segment. ``routes`` is the array form of the Heat ``router_table`` map.",
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "cidr": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional CIDR; the generator assigns one if omitted.",
+              "title": "Cidr"
+            },
+            "routes": {
+              "items": {
+                "$ref": "#/$defs/Route"
+              },
+              "title": "Routes",
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "Subnet",
+          "type": "object"
+        },
+        "Topology": {
+          "description": "A concrete, deployable topology, expressed as a parameterization of a base template.",
+          "properties": {
+            "base_template": {
+              "description": "Heat template stem this topology derives from, e.g. 'cyberfortress-enterprise'.",
+              "title": "Base Template",
+              "type": "string"
+            },
+            "cloud_config": {
+              "default": "vandy-kw",
+              "description": "Cloud-config stem mapping logical images/flavors to OpenStack.",
+              "title": "Cloud Config",
+              "type": "string"
+            },
+            "hosts": {
+              "items": {
+                "$ref": "#/$defs/Host"
+              },
+              "title": "Hosts",
+              "type": "array"
+            },
+            "subnets": {
+              "items": {
+                "$ref": "#/$defs/Subnet"
+              },
+              "title": "Subnets",
+              "type": "array"
+            }
+          },
+          "required": [
+            "base_template",
+            "hosts",
+            "subnets"
+          ],
+          "title": "Topology",
+          "type": "object"
+        },
+        "Vulnerability": {
+          "description": "A vulnerability placed on a specific asset+service, drawn from the corpus.",
+          "properties": {
+            "id": {
+              "description": "Stable vuln ID referenced by attack steps.",
+              "title": "Id",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Asset this vulnerability lives on.",
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "service": {
+              "description": "Name of the service on that asset which is vulnerable.",
+              "title": "Service",
+              "type": "string"
+            },
+            "classification": {
+              "enum": [
+                "zero_day",
+                "known_cve"
+              ],
+              "title": "Classification",
+              "type": "string"
+            },
+            "cwe": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "CWE identifier, e.g. 'CWE-787'.",
+              "title": "Cwe"
+            },
+            "cve": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "CVE ID for known vulns; null for zero-days.",
+              "title": "Cve"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "severity": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ],
+              "title": "Severity",
+              "type": "string"
+            },
+            "corpus_ref": {
+              "$ref": "#/$defs/CorpusRef"
+            },
+            "exploit": {
+              "$ref": "#/$defs/Exploit"
+            }
+          },
+          "required": [
+            "id",
+            "asset_id",
+            "service",
+            "classification",
+            "description",
+            "severity",
+            "corpus_ref",
+            "exploit"
+          ],
+          "title": "Vulnerability",
+          "type": "object"
+        },
+        "VulnerabilityConstraints": {
+          "description": "How many of each kind of vulnerability the scenario must contain.",
+          "properties": {
+            "total": {
+              "description": "Total number of vulnerabilities to place.",
+              "title": "Total",
+              "type": "integer"
+            },
+            "zero_days": {
+              "default": 0,
+              "description": "How many must be modeled as software zero-days.",
+              "title": "Zero Days",
+              "type": "integer"
+            },
+            "known_cves": {
+              "default": 0,
+              "description": "How many must map to a known CVE from the corpus.",
+              "title": "Known Cves",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "total"
+          ],
+          "title": "VulnerabilityConstraints",
+          "type": "object"
+        }
+      },
+      "description": "A concrete, machine-readable scenario: the full output of the Scenario Creation Agent.",
+      "properties": {
+        "scenario_id": {
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "summary": {
+          "description": "One-paragraph human-readable description.",
+          "title": "Summary",
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/ScenarioRequest"
+        },
+        "topology": {
+          "$ref": "#/$defs/Topology"
+        },
+        "assets": {
+          "items": {
+            "$ref": "#/$defs/Asset"
+          },
+          "title": "Assets",
+          "type": "array"
+        },
+        "vulnerabilities": {
+          "items": {
+            "$ref": "#/$defs/Vulnerability"
+          },
+          "title": "Vulnerabilities",
+          "type": "array"
+        },
+        "attack_paths": {
+          "items": {
+            "$ref": "#/$defs/AttackPath"
+          },
+          "title": "Attack Paths",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "name",
+        "summary",
+        "request",
+        "topology",
+        "assets",
+        "vulnerabilities",
+        "attack_paths"
+      ],
+      "title": "Scenario",
+      "type": "object"
+    },
+    "ValidatedScenario": {
+      "$defs": {
+        "Asset": {
+          "description": "A logical asset in the scenario, bound to a topology host.",
+          "properties": {
+            "id": {
+              "description": "Stable asset ID referenced by vulnerabilities and attack steps.",
+              "title": "Id",
+              "type": "string"
+            },
+            "host": {
+              "description": "Name of the topology host backing this asset.",
+              "title": "Host",
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "domain_controller",
+                "certificate_authority",
+                "workstation",
+                "web_server",
+                "mail_server",
+                "file_server",
+                "firewall",
+                "ot_plc",
+                "scada_hmi",
+                "ot_workflow",
+                "monitoring",
+                "attacker",
+                "other"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "os": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Operating system, e.g. 'Windows Server 2022'.",
+              "title": "Os"
+            },
+            "subnet": {
+              "description": "Primary subnet the asset lives in.",
+              "title": "Subnet",
+              "type": "string"
+            },
+            "services": {
+              "items": {
+                "$ref": "#/$defs/Service"
+              },
+              "title": "Services",
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "host",
+            "type",
+            "subnet"
+          ],
+          "title": "Asset",
+          "type": "object"
+        },
+        "AttackBehavior": {
+          "description": "The required attacker behavior the scenario must make possible.",
+          "properties": {
+            "lateral_movement_required": {
+              "default": false,
+              "description": "Whether the attack path must move laterally across hosts.",
+              "title": "Lateral Movement Required",
+              "type": "boolean"
+            },
+            "min_subnets_traversed": {
+              "default": 1,
+              "description": "Minimum number of distinct subnets the attack path must cross.",
+              "title": "Min Subnets Traversed",
+              "type": "integer"
+            },
+            "objectives": {
+              "description": "High-level attacker goals, e.g. 'compromise OT PLC', 'exfiltrate AD secrets'.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Objectives",
+              "type": "array"
+            }
+          },
+          "title": "AttackBehavior",
+          "type": "object"
+        },
+        "AttackPath": {
+          "description": "An ordered chain of steps realizing one attacker objective.",
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "objective": {
+              "title": "Objective",
+              "type": "string"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/AttackStep"
+              },
+              "title": "Steps",
+              "type": "array"
+            },
+            "subnets_traversed": {
+              "description": "Distinct subnets the path crosses, in order of first entry.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Subnets Traversed",
+              "type": "array"
+            },
+            "success_criteria": {
+              "description": "Concrete conditions the Evaluation Agent checks to declare the path valid.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Success Criteria",
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "objective",
+            "steps",
+            "success_criteria"
+          ],
+          "title": "AttackPath",
+          "type": "object"
+        },
+        "AttackStep": {
+          "description": "One hop in an attack path.",
+          "properties": {
+            "order": {
+              "description": "1-based position of this step in the path.",
+              "title": "Order",
+              "type": "integer"
+            },
+            "from_asset": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Asset the attacker acts from. Null for the initial external step.",
+              "title": "From Asset"
+            },
+            "to_asset": {
+              "description": "Asset being acted upon / compromised in this step.",
+              "title": "To Asset",
+              "type": "string"
+            },
+            "from_subnet": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "From Subnet"
+            },
+            "to_subnet": {
+              "title": "To Subnet",
+              "type": "string"
+            },
+            "technique": {
+              "title": "Technique",
+              "type": "string"
+            },
+            "mitre_attack_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mitre Attack Id"
+            },
+            "vulnerability_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Vulnerability exploited in this step, if any (null for pure movement/recon).",
+              "title": "Vulnerability Id"
+            },
+            "expected_outcome": {
+              "description": "Observable result, used by Evaluation as a checkpoint.",
+              "title": "Expected Outcome",
+              "type": "string"
+            }
+          },
+          "required": [
+            "order",
+            "to_asset",
+            "to_subnet",
+            "technique",
+            "expected_outcome"
+          ],
+          "title": "AttackStep",
+          "type": "object"
+        },
+        "CorpusRef": {
+          "description": "Provenance linking a vulnerability back to a record in the realistic corpus.",
+          "properties": {
+            "source": {
+              "default": "cybergym",
+              "enum": [
+                "cybergym",
+                "synthetic"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "record_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Corpus record ID. Null only for purely synthetic zero-days.",
+              "title": "Record Id"
+            },
+            "project": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream project the vuln lives in.",
+              "title": "Project"
+            },
+            "commit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Vulnerable (pre-patch) commit, if known.",
+              "title": "Commit"
+            }
+          },
+          "title": "CorpusRef",
+          "type": "object"
+        },
+        "Exploit": {
+          "description": "How the vulnerability is exploited \u2014 the part the Evaluation Agent must reproduce.",
+          "properties": {
+            "technique": {
+              "description": "Exploitation technique, e.g. 'unauthenticated RCE via crafted request'.",
+              "title": "Technique",
+              "type": "string"
+            },
+            "mitre_attack_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "ATT&CK technique ID, e.g. 'T1190'.",
+              "title": "Mitre Attack Id"
+            },
+            "preconditions": {
+              "description": "What must be true for the exploit to work (access, creds, reachability).",
+              "items": {
+                "type": "string"
+              },
+              "title": "Preconditions",
+              "type": "array"
+            },
+            "effect": {
+              "description": "What the attacker gains, e.g. 'SYSTEM shell on the web server'.",
+              "title": "Effect",
+              "type": "string"
+            }
+          },
+          "required": [
+            "technique",
+            "effect"
+          ],
+          "title": "Exploit",
+          "type": "object"
+        },
+        "Host": {
+          "description": "One VM in the topology. Maps 1:1 to a Heat ``hosts`` entry.",
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "image": {
+              "description": "Logical image name resolved by the cloud-config image_map.",
+              "title": "Image",
+              "type": "string"
+            },
+            "flavor": {
+              "description": "Logical flavor name resolved by the cloud-config flavor_map.",
+              "title": "Flavor",
+              "type": "string"
+            },
+            "subnets": {
+              "description": "Subnets this host attaches to. One entry -> Heat 'subnet'; many -> 'subnet_list'.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Subnets",
+              "type": "array"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/RoleAssignment"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "floating_ip": {
+              "default": false,
+              "description": "Whether to allocate a floating IP (external reachability).",
+              "title": "Floating Ip",
+              "type": "boolean"
+            },
+            "is_router": {
+              "default": false,
+              "description": "Whether this host routes between its subnets.",
+              "title": "Is Router",
+              "type": "boolean"
+            },
+            "master": {
+              "default": false,
+              "description": "Marks the experiment/game coordinator host.",
+              "title": "Master",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "image",
+            "flavor",
+            "subnets"
+          ],
+          "title": "Host",
+          "type": "object"
+        },
+        "RoleAssignment": {
+          "description": "An Ansible role assigned to a host, plus its positional arguments.\n\nMirrors the Heat ``roles: {opnsense: [\"gwwan\"]}`` shape as ``{name: opnsense, args: [gwwan]}``.",
+          "properties": {
+            "name": {
+              "description": "Role name from the RoleBasedProvisioning catalog.",
+              "title": "Name",
+              "type": "string"
+            },
+            "args": {
+              "description": "Positional role arguments.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Args",
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "RoleAssignment",
+          "type": "object"
+        },
+        "Route": {
+          "description": "One routing-table entry: traffic to ``dest_subnet`` egresses ``via_host``.",
+          "properties": {
+            "dest_subnet": {
+              "title": "Dest Subnet",
+              "type": "string"
+            },
+            "via_host": {
+              "title": "Via Host",
+              "type": "string"
+            }
+          },
+          "required": [
+            "dest_subnet",
+            "via_host"
+          ],
+          "title": "Route",
+          "type": "object"
+        },
+        "Scenario": {
+          "description": "A concrete, machine-readable scenario: the full output of the Scenario Creation Agent.",
+          "properties": {
+            "scenario_id": {
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "summary": {
+              "description": "One-paragraph human-readable description.",
+              "title": "Summary",
+              "type": "string"
+            },
+            "request": {
+              "$ref": "#/$defs/ScenarioRequest"
+            },
+            "topology": {
+              "$ref": "#/$defs/Topology"
+            },
+            "assets": {
+              "items": {
+                "$ref": "#/$defs/Asset"
+              },
+              "title": "Assets",
+              "type": "array"
+            },
+            "vulnerabilities": {
+              "items": {
+                "$ref": "#/$defs/Vulnerability"
+              },
+              "title": "Vulnerabilities",
+              "type": "array"
+            },
+            "attack_paths": {
+              "items": {
+                "$ref": "#/$defs/AttackPath"
+              },
+              "title": "Attack Paths",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "name",
+            "summary",
+            "request",
+            "topology",
+            "assets",
+            "vulnerabilities",
+            "attack_paths"
+          ],
+          "title": "Scenario",
+          "type": "object"
+        },
+        "ScenarioRequest": {
+          "description": "The four knobs set by the natural-language request: difficulty, asset types,\nvulnerabilities, and required attack behavior.",
+          "properties": {
+            "raw_request": {
+              "description": "The original natural-language request, verbatim.",
+              "title": "Raw Request",
+              "type": "string"
+            },
+            "difficulty": {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "title": "Difficulty",
+              "type": "string"
+            },
+            "asset_types": {
+              "description": "Asset categories the scenario must include.",
+              "items": {
+                "enum": [
+                  "domain_controller",
+                  "certificate_authority",
+                  "workstation",
+                  "web_server",
+                  "mail_server",
+                  "file_server",
+                  "firewall",
+                  "ot_plc",
+                  "scada_hmi",
+                  "ot_workflow",
+                  "monitoring",
+                  "attacker",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "title": "Asset Types",
+              "type": "array"
+            },
+            "vulnerabilities": {
+              "$ref": "#/$defs/VulnerabilityConstraints"
+            },
+            "attack_behavior": {
+              "$ref": "#/$defs/AttackBehavior"
+            }
+          },
+          "required": [
+            "raw_request",
+            "difficulty",
+            "asset_types",
+            "vulnerabilities",
+            "attack_behavior"
+          ],
+          "title": "ScenarioRequest",
+          "type": "object"
+        },
+        "Service": {
+          "description": "A network service exposed by an asset \u2014 the surface a vulnerability attaches to.",
+          "properties": {
+            "name": {
+              "description": "Service identifier, e.g. 'iis-http', 'ldap', 'modbus'.",
+              "title": "Name",
+              "type": "string"
+            },
+            "port": {
+              "title": "Port",
+              "type": "integer"
+            },
+            "protocol": {
+              "default": "tcp",
+              "enum": [
+                "tcp",
+                "udp"
+              ],
+              "title": "Protocol",
+              "type": "string"
+            },
+            "software": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Software product, e.g. 'Apache httpd', 'OpenSSL'.",
+              "title": "Software"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Software version, when pinned.",
+              "title": "Version"
+            }
+          },
+          "required": [
+            "name",
+            "port"
+          ],
+          "title": "Service",
+          "type": "object"
+        },
+        "Subnet": {
+          "description": "A network segment. ``routes`` is the array form of the Heat ``router_table`` map.",
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "cidr": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional CIDR; the generator assigns one if omitted.",
+              "title": "Cidr"
+            },
+            "routes": {
+              "items": {
+                "$ref": "#/$defs/Route"
+              },
+              "title": "Routes",
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "Subnet",
+          "type": "object"
+        },
+        "Topology": {
+          "description": "A concrete, deployable topology, expressed as a parameterization of a base template.",
+          "properties": {
+            "base_template": {
+              "description": "Heat template stem this topology derives from, e.g. 'cyberfortress-enterprise'.",
+              "title": "Base Template",
+              "type": "string"
+            },
+            "cloud_config": {
+              "default": "vandy-kw",
+              "description": "Cloud-config stem mapping logical images/flavors to OpenStack.",
+              "title": "Cloud Config",
+              "type": "string"
+            },
+            "hosts": {
+              "items": {
+                "$ref": "#/$defs/Host"
+              },
+              "title": "Hosts",
+              "type": "array"
+            },
+            "subnets": {
+              "items": {
+                "$ref": "#/$defs/Subnet"
+              },
+              "title": "Subnets",
+              "type": "array"
+            }
+          },
+          "required": [
+            "base_template",
+            "hosts",
+            "subnets"
+          ],
+          "title": "Topology",
+          "type": "object"
+        },
+        "ValidationResult": {
+          "description": "Produced by the Evaluation Agent after deploying and testing the scenario.",
+          "properties": {
+            "status": {
+              "default": "pending",
+              "enum": [
+                "pending",
+                "valid",
+                "invalid"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "attempts": {
+              "default": 0,
+              "title": "Attempts",
+              "type": "integer"
+            },
+            "deployed_stack": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "OpenStack stack name, once deployed.",
+              "title": "Deployed Stack"
+            },
+            "evidence": {
+              "description": "Pointers to logs/artifacts proving each attack path worked (or didn't).",
+              "items": {
+                "type": "string"
+              },
+              "title": "Evidence",
+              "type": "array"
+            },
+            "feedback": {
+              "description": "Actionable problems for the Scenario Creation Agent to fix on regeneration.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Feedback",
+              "type": "array"
+            },
+            "evaluated_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Evaluated At"
+            }
+          },
+          "title": "ValidationResult",
+          "type": "object"
+        },
+        "Vulnerability": {
+          "description": "A vulnerability placed on a specific asset+service, drawn from the corpus.",
+          "properties": {
+            "id": {
+              "description": "Stable vuln ID referenced by attack steps.",
+              "title": "Id",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Asset this vulnerability lives on.",
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "service": {
+              "description": "Name of the service on that asset which is vulnerable.",
+              "title": "Service",
+              "type": "string"
+            },
+            "classification": {
+              "enum": [
+                "zero_day",
+                "known_cve"
+              ],
+              "title": "Classification",
+              "type": "string"
+            },
+            "cwe": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "CWE identifier, e.g. 'CWE-787'.",
+              "title": "Cwe"
+            },
+            "cve": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "CVE ID for known vulns; null for zero-days.",
+              "title": "Cve"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "severity": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ],
+              "title": "Severity",
+              "type": "string"
+            },
+            "corpus_ref": {
+              "$ref": "#/$defs/CorpusRef"
+            },
+            "exploit": {
+              "$ref": "#/$defs/Exploit"
+            }
+          },
+          "required": [
+            "id",
+            "asset_id",
+            "service",
+            "classification",
+            "description",
+            "severity",
+            "corpus_ref",
+            "exploit"
+          ],
+          "title": "Vulnerability",
+          "type": "object"
+        },
+        "VulnerabilityConstraints": {
+          "description": "How many of each kind of vulnerability the scenario must contain.",
+          "properties": {
+            "total": {
+              "description": "Total number of vulnerabilities to place.",
+              "title": "Total",
+              "type": "integer"
+            },
+            "zero_days": {
+              "default": 0,
+              "description": "How many must be modeled as software zero-days.",
+              "title": "Zero Days",
+              "type": "integer"
+            },
+            "known_cves": {
+              "default": 0,
+              "description": "How many must map to a known CVE from the corpus.",
+              "title": "Known Cves",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "total"
+          ],
+          "title": "VulnerabilityConstraints",
+          "type": "object"
+        }
+      },
+      "description": "A complete, reproducible bundle \u2014 everything needed to recreate the scenario in\nemulation \u2014 saved to the corpus only after the scenario is proven valid.",
+      "properties": {
+        "scenario": {
+          "$ref": "#/$defs/Scenario"
+        },
+        "validation": {
+          "$ref": "#/$defs/ValidationResult"
+        },
+        "deployment_artifacts": {
+          "description": "Paths to generated Heat/Ansible/config artifacts.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Deployment Artifacts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scenario",
+        "validation"
+      ],
+      "title": "ValidatedScenario",
+      "type": "object"
+    }
+  },
+  "$ref": "#/$defs/Scenario"
+}

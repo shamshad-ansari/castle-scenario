@@ -1,0 +1,14 @@
+# Secrets — never commit
+.env
+*.key
+*-openrc.sh
+
+# Python
+.venv*/
+__pycache__/
+*.pyc
+*.egg-info/
+
+# OS
+.DS_Store
+._*

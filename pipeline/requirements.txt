@@ -1,0 +1,6 @@
+# Scenario pipeline (Stage 1: Scenario Creation) dependencies.
+anthropic>=0.69
+pydantic>=2.6
+jsonschema>=4.21
+PyYAML>=6.0
+python-dotenv>=1.0

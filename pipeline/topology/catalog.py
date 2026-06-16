@@ -1,0 +1,149 @@
+"""Base-template catalog, role/image/flavor catalogs, and the array->Heat converter."""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from pydantic import BaseModel
+
+from pipeline.schema.models import Topology
+
+
+class BaseTemplate(BaseModel):
+    """A proven Heat topology the agent may parameterize."""
+
+    name: str
+    description: str
+    subnets: List[str]
+    default_cloud_config: str = "vandy-kw"
+    notes: str = ""
+
+
+# Subnets confirmed from docker-code/Config/heat/cyberfortress-enterprise.yaml.
+_CYBERFORTRESS_SUBNETS = ["enterprise", "engineering", "finance", "hr", "ot", "security", "gwwan"]
+
+BASE_TEMPLATES: Dict[str, BaseTemplate] = {
+    "cyberfortress-enterprise": BaseTemplate(
+        name="cyberfortress-enterprise",
+        description=(
+            "Enterprise topology: Active Directory (dc1/dc2), CA hierarchy (rootca/subca), "
+            "IIS web, per-segment OPNsense firewalls, Windows workstations (eng/fin/hr), an "
+            "OT Ubuntu host, and blue-team monitoring (Velociraptor defender, Security Onion)."
+        ),
+        subnets=_CYBERFORTRESS_SUBNETS,
+        notes="Best fit for AD + segmented enterprise + light OT requests.",
+    ),
+    "cyberfortress-enterprise-pulse": BaseTemplate(
+        name="cyberfortress-enterprise-pulse",
+        description=(
+            "cyberfortress-enterprise plus a PULSE SCADA/OT workflow (PLC services, OT "
+            "workflow roles) on the ot segment."
+        ),
+        subnets=_CYBERFORTRESS_SUBNETS,
+        notes="Use when the request needs a live OT/SCADA process (power_grid/chemical_plant).",
+    ),
+    "cage2": BaseTemplate(
+        name="cage2",
+        description="CAGE-2 challenge network emulation (smaller, CybORG-aligned).",
+        # Confirm the exact subnet set against docker-code/Config/heat/cage2.yaml before use.
+        subnets=["user", "enterprise", "operational"],
+        notes="Subnet set is approximate — verify against cage2.yaml before deploying.",
+    ),
+}
+
+# Role names available under docker-code/RoleBasedProvisioning/ (non-role helper dirs excluded).
+ROLE_CATALOG: List[str] = [
+    "chemical_plant",
+    "dashboard",
+    "deploy_keys",
+    "docker",
+    "domain_accounts",
+    "domain_controller",
+    "domain_controller_leader",
+    "elastic_agent",
+    "enable_winrm",
+    "filesystem",
+    "game_coordinator",
+    "install_ca_certs",
+    "join_domain",
+    "linux",
+    "opnsense",
+    "opnsense_modbus",
+    "opnsense_pf",
+    "ot_workflow_chemical_plant",
+    "ot_workflow_power_grid",
+    "plc",
+    "pulse",
+    "rampart_emu",
+    "register_in_domain",
+    "remove_control_dns",
+    "reporter",
+    "root_ca",
+    "router",
+    "security_onion",
+    "shib_identity",
+    "shib_moodle_identity",
+    "shib_service",
+    "ssh",
+    "subordinate_ca",
+    "velociraptor",
+    "windows",
+]
+
+# Logical image names (resolved by the cloud-config image_map).
+IMAGE_CATALOG: List[str] = [
+    "bare_ubuntu22",
+    "server_image",
+    "client_24_04_image",
+    "kali_image",
+    "opnsense_image",
+    "so_image",
+    "win10pro",
+    "win2k22",
+]
+
+# Logical flavor names (resolved by the cloud-config flavor_map).
+FLAVOR_CATALOG: List[str] = [
+    "small_flavor",
+    "large_flavor",
+    "kali_flavor",
+    "sec_onion",
+]
+
+
+def get_base_template(name: str) -> Optional[BaseTemplate]:
+    return BASE_TEMPLATES.get(name)
+
+
+def to_heat_dict(topology: Topology) -> dict:
+    """Convert the contract's array-shaped topology into the Heat ``generator`` map shape.
+
+    This is the handoff point to the Deployment Agent: the dict returned here matches the
+    structure of ``docker-code/Config/heat/*.yaml`` and can be serialized to YAML and fed to
+    the existing ``OpenstackStackCreator`` path.
+    """
+    hosts: Dict[str, dict] = {}
+    for h in topology.hosts:
+        entry: Dict[str, object] = {"image": h.image, "flavor": h.flavor}
+        if len(h.subnets) == 1:
+            entry["subnet"] = h.subnets[0]
+        elif h.subnets:
+            entry["subnet_list"] = list(h.subnets)
+        if h.floating_ip:
+            entry["floating_ip"] = True
+        if h.is_router:
+            entry["is_router"] = True
+        if h.master:
+            entry["master"] = True
+        if h.roles:
+            entry["roles"] = {r.name: list(r.args) for r in h.roles}
+        hosts[h.name] = entry
+
+    subnets: Dict[str, dict] = {}
+    for s in topology.subnets:
+        sub: Dict[str, object] = {}
+        if s.routes:
+            sub["router_table"] = {r.dest_subnet: r.via_host for r in s.routes}
+        subnets[s.name] = sub
+
+    return {"hosts": hosts, "subnets": subnets, "type": "generator"}
