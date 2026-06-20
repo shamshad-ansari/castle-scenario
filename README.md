@@ -30,7 +30,10 @@ The Deployment and Evaluation stages integrate with the CASTLE `castle-vm` OpenS
 
 ## Quick start
 
+Requires **Python 3.11** and an [Anthropic API key](https://console.anthropic.com/settings/keys).
+
 ```bash
+python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r pipeline/requirements.txt
 cp .env.example .env            # then put your real ANTHROPIC_API_KEY in .env
 

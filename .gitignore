@@ -12,3 +12,12 @@ __pycache__/
 # OS
 .DS_Store
 ._*
+
+# Ignoring Claude related files/dirs and setups
+CLAUDE.md
+.claude/*
+.claude/agents/*
+*/*.claude/*
+
+# Ignoring MCPs
+.mcp.json

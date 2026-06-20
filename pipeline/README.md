@@ -65,7 +65,7 @@ map shape for deployment.
 1. **Parse** the NL request into the four knobs ([`ScenarioRequest`](schema/models.py)) — structured output.
 2. **Retrieve** a relevant candidate slice from the CyberGym corpus (deterministic ranking in
    Python) so the model selects *real* vulnerabilities and the candidate set fits in context.
-3. **Generate** the full scenario with `messages.parse(output_format=Scenario)`.
+3. **Generate** the full scenario as raw JSON via `messages.create()` and validate client-side with `Scenario.model_validate_json`. (The full Scenario schema is too large for the API's structured-output grammar compiler, so structured output is not used here.)
 4. **Self-correct**: run [`validate_scenario`](validate.py); feed any problems back and regenerate
    (bounded retries). The **same feedback list** is how Stage 3 closes the outer loop — pass its
    findings via `ScenarioCreationAgent.create(request, feedback=[...])`.
