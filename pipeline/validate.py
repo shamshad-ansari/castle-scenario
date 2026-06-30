@@ -25,14 +25,34 @@ from pipeline.topology.catalog import (
 )
 
 
-def validate_scenario(scenario: Scenario, corpus: CorpusProvider) -> List[str]:
-    """Return a list of contract violations; empty list == valid."""
+def validate_scenario(
+    scenario: Scenario,
+    corpus: CorpusProvider,
+    *,
+    topology_provided: bool = False,
+) -> List[str]:
+    """Return a list of contract violations; empty list == valid.
+
+    Args:
+        scenario: The scenario to validate.
+        corpus: Corpus used to confirm vulnerability provenance.
+        topology_provided: When True, the topology came from an external source (e.g. a RAMPART
+            ``openstack_config_generator`` YAML) rather than being parameterized from a built-in
+            base template. In that mode the base-template *catalog* checks are skipped — the
+            topology isn't one of the three known templates — but every other check (image/
+            flavor/role membership, referential integrity, routes, assets, vulnerabilities, and
+            attack paths) still runs against the provided topology.
+    """
     problems: List[str] = []
     topo = scenario.topology
 
     # --- topology / base template ------------------------------------------- #
-    base = get_base_template(topo.base_template)
-    if base is None:
+    # Skip the base-template catalog lookup for externally-provided topologies: they are
+    # designed in RAMPART, not drawn from BASE_TEMPLATES, so neither the template name nor its
+    # subnet set can be validated against the 3-entry catalog. All other topology checks below
+    # (image/flavor/role membership, subnet/host referential integrity) still apply.
+    base = None if topology_provided else get_base_template(topo.base_template)
+    if not topology_provided and base is None:
         problems.append(
             f"topology.base_template '{topo.base_template}' is not a known base template."
         )
@@ -216,6 +236,11 @@ def validate_scenario(scenario: Scenario, corpus: CorpusProvider) -> List[str]:
     return problems
 
 
-def is_valid(scenario: Scenario, corpus: CorpusProvider) -> bool:
+def is_valid(
+    scenario: Scenario,
+    corpus: CorpusProvider,
+    *,
+    topology_provided: bool = False,
+) -> bool:
     """Convenience wrapper: True iff the scenario has no contract violations."""
-    return not validate_scenario(scenario, corpus)
+    return not validate_scenario(scenario, corpus, topology_provided=topology_provided)

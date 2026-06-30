@@ -89,6 +89,40 @@ It does **not** prove emulation validity — that's Stage 3 over a live deployme
 
 ---
 
+## Stage 0 — RAMPART topology front-end (optional)
+
+By default Stage 1 *designs* the topology by parameterizing one of three base templates in
+[`topology/catalog.py`](topology/catalog.py). Alternatively, a topology can be designed
+externally in **RAMPART** (WebGME) and exported via its `openstack_config_generator` plugin;
+Stage 1 then only overlays assets, vulnerabilities, and attack paths onto that fixed topology.
+
+```
+Stage 0 (RAMPART)  →  openstack_config_generator YAML  →  Stage 1 (--topology)  →  Scenario
+   design in WebGME        (Heat generator map shape)        overlay vuln/paths
+```
+
+- [`topology/rampart.py`](topology/rampart.py) — `load_rampart_yaml(path) → Topology`. This is
+  the **inverse of [`to_heat_dict`](topology/catalog.py)**: RAMPART emits the same Heat
+  `generator` *map* shape the Deployment Agent consumes, so loading it back is a field rename
+  plus array reconstruction (`hosts: {dc1: {...}}` → `hosts: [Host(name="dc1", ...)]`).
+- `ScenarioCreationAgent.create(request, topology=...)` skips base-template selection. The
+  supplied topology is **authoritative** — it is copied verbatim into the result, so the model
+  cannot alter it; any asset that references a host outside it fails validation and triggers the
+  repair loop.
+- `validate_scenario(scenario, corpus, topology_provided=True)` skips only the base-template
+  *catalog* checks (a RAMPART topology isn't one of the three known templates). Every other
+  check — image/flavor/role membership, referential integrity, attack-path behavior — still runs
+  against the provided topology.
+
+Because the loader is the exact inverse of `to_heat_dict`, the offline test asserts a
+host/subnet round-trip (`to_heat_dict → load_rampart_yaml` recovers the same topology).
+
+> **Note on catalog membership:** images/flavors/roles in a RAMPART topology are still checked
+> against the catalogs in [`topology/catalog.py`](topology/catalog.py). If RAMPART introduces
+> names outside those catalogs, extend the catalogs (they are the deployability contract).
+
+---
+
 ## Usage
 
 ```bash
@@ -100,18 +134,43 @@ python -m pipeline.run_scenario_creation \
   --request "Create a medium-complexity scenario with OT assets, Active Directory, and 2 \
 software zero-days, requiring lateral movement through 3 subnets." \
   --out scenario.json --emit-heat scenario_heat.yaml
+
+# Overlay onto an externally-designed RAMPART topology (Stage 0) instead of a base template:
+python -m pipeline.run_scenario_creation \
+  --request "Add 2 zero-days targeting OT assets, lateral movement across 3 subnets" \
+  --topology my_rampart_topology.yaml \
+  --out scenario.json
 ```
 
-`--emit-heat` previews the Stage-2 handoff (the Heat `generator` dict). Exit code `2` means the
-agent could not produce a contract-valid scenario within the repair budget (problems printed to
-stderr) — that is exactly the signal the outer loop feeds back.
+`--emit-heat` previews the Stage-2 handoff (the Heat `generator` dict). `--topology` takes a
+RAMPART `openstack_config_generator` YAML and fixes the topology (see Stage 0 above). Exit code
+`2` means the agent could not produce a contract-valid scenario within the repair budget
+(problems printed to stderr) — that is exactly the signal the outer loop feeds back.
 
 ### Offline checks (no API key)
 
 ```bash
-python -m pipeline.tests.test_contract   # corpus + validator (good & bad) + Heat conversion
-python -m pipeline.export_schema         # regenerate scenario.schema.json from the models
+python -m pipeline.tests.test_contract            # corpus + validator (good & bad) + Heat conversion
+python -m pipeline.tests.test_rampart             # RAMPART round-trip + topology-aware validation
+python -m pipeline.tests.test_scenario_creation   # Stage 1 agent via a fake client (no API key)
+python -m pipeline.tests.test_dockerfile_builder  # corpus → Dockerfile generator
+python -m pipeline.tests.test_batch               # batch runner (N topologies → N scenarios)
+python -m pipeline.tests.test_download_cybergym   # CyberGym dataset converter
+python -m pipeline.export_schema                  # regenerate scenario.schema.json from the models
 ```
+
+### Other tooling
+
+- **Batch generation** — `python -m pipeline.run_batch --topology-dir ./topos --request "…"
+  --out-dir ./scenarios` runs Stage 1 over many RAMPART topologies at once (the
+  `VariableTopologyGenerator` → N scenarios path). Request is parsed once and reused.
+- **Full corpus** — `python -m pipeline.corpus.download_cybergym --from-huggingface --out
+  cybergym.jsonl` (or `--from-file <export>`) converts the 1,507-record CyberGym dataset into the
+  JSONL `--corpus` reads. `service_hints` are inferred from the project name — review before deploy.
+- **Corpus → Dockerfile** — `pipeline/deploy/dockerfile_builder.py` turns a `VulnRecord`
+  (`pre_patch_commit` + `service_hints`) into a Dockerfile that builds the vulnerable commit as a
+  network service (Modbus/TLS/generic TCP harness). A reviewed **scaffold**, not a guaranteed build
+  — it's the concrete replacement for Stage 2's `pre_installed` fallback once that branch merges.
 
 ---
 
@@ -135,6 +194,9 @@ python -m pipeline.export_schema         # regenerate scenario.schema.json from 
 - Tool-driven corpus retrieval (let the agent query the corpus mid-generation) instead of the
   current retrieve-then-generate slice.
 - Generate-from-scratch topologies behind the same contract (today: parameterize the 3 base
-  templates in [`topology/catalog.py`](topology/catalog.py)).
+  templates in [`topology/catalog.py`](topology/catalog.py), or supply an external RAMPART
+  topology via `--topology` — see Stage 0).
+- Batch generation: drive N RAMPART `VariableTopologyGenerator` outputs through `--topology` to
+  produce a diverse scenario corpus at scale.
 - Verify the `cage2` base template's subnet set against `docker-code/Config/heat/cage2.yaml`.
 ```

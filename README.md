@@ -43,11 +43,35 @@ software zero-days, requiring lateral movement through 3 subnets." \
   --out scenario.json --emit-heat scenario_heat.yaml
 ```
 
-Offline checks (no API key needed):
+To overlay the scenario onto a topology designed externally in **RAMPART** (instead of one of
+the three built-in base templates), export it with RAMPART's `openstack_config_generator`
+plugin and pass `--topology`:
 
 ```bash
-python -m pipeline.tests.test_contract   # contract: corpus + validator + Heat conversion
-python -m pipeline.export_schema         # regenerate the JSON Schema
+python -m pipeline.run_scenario_creation \
+  --request "Add 2 zero-days targeting OT assets, lateral movement across 3 subnets" \
+  --topology my_rampart_topology.yaml \
+  --out scenario.json
+```
+
+For corpus-scale generation, run Stage 1 over many RAMPART topologies at once:
+
+```bash
+python -m pipeline.run_batch \
+  --request "Add 2 zero-days targeting OT assets, lateral movement across 3 subnets" \
+  --topology-dir ./rampart_topologies --out-dir ./scenarios
+```
+
+Offline checks (no API key needed — none touch the network, an LLM, OpenStack, or Docker):
+
+```bash
+python -m pipeline.tests.test_contract            # contract: corpus + validator + Heat conversion
+python -m pipeline.tests.test_rampart             # RAMPART topology round-trip + topology-aware validation
+python -m pipeline.tests.test_scenario_creation   # Stage 1 agent driven by a fake client
+python -m pipeline.tests.test_dockerfile_builder  # corpus → Dockerfile generator
+python -m pipeline.tests.test_batch               # batch runner
+python -m pipeline.tests.test_download_cybergym   # CyberGym dataset converter
+python -m pipeline.export_schema                  # regenerate the JSON Schema
 ```
 
 See [pipeline/README.md](pipeline/README.md) for the full design, the scenario contract, and
