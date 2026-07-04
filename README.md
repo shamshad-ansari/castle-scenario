@@ -21,12 +21,20 @@ vulnerabilities, and step-by-step attack paths) plus a deploy-ready OpenStack He
                                               Validated Scenario → Corpus
 ```
 
-Vulnerabilities are drawn from **CyberGym** (Wang et al., 2025,
-[arXiv:2506.02548](https://arxiv.org/abs/2506.02548)) — 1,507 real-world vulnerabilities
-across 188 open-source projects.
+Vulnerabilities are drawn from a **Vulnerability-Module Library** (`pipeline/modules/`) — the
+pipeline's input source of real, deployable-and-exploitable vulnerabilities, seeded with a
+curated set of Vulhub and native-`castle-vm` modules (`pipeline/modules/seed/modules.jsonl`).
+The agent selects modules by `module_id` and emits the capability-token chain that the
+validator proves end to end. A worked example lives in
+[`pipeline/examples/`](pipeline/examples/).
 
 This repository contains **Stage 1** (Scenario Creation) and the shared scenario contract.
-The Deployment and Evaluation stages integrate with the CASTLE `castle-vm` OpenStack tooling.
+The Deployment and Evaluation stages (`pipeline/deploy/`, `pipeline/evaluate/`) integrate with
+the CASTLE `castle-vm` OpenStack tooling.
+
+**Package naming:** `pipeline/modules/` is the *input* vulnerability library;
+`pipeline/corpus/` is the *output* store of **validated** scenarios. `tmp/` is a local working
+area — it is git-ignored and **never pushed**.
 
 ## Quick start
 
@@ -46,8 +54,10 @@ software zero-days, requiring lateral movement through 3 subnets." \
 Offline checks (no API key needed):
 
 ```bash
-python -m pipeline.tests.test_contract   # contract: corpus + validator + Heat conversion
-python -m pipeline.export_schema         # regenerate the JSON Schema
+python -m pipeline.tests.test_contract    # contract model + validator chaining proof
+python -m pipeline.tests.test_modules     # module library: load, lookup, ranking, deploy policy
+python -m pipeline.tests.test_creation    # creation agent (stubbed client) + the worked example
+python -m pipeline.export_schema          # regenerate the JSON Schema
 ```
 
 See [pipeline/README.md](pipeline/README.md) for the full design, the scenario contract, and

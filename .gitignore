@@ -21,3 +21,6 @@ CLAUDE.md
 
 # Ignoring MCPs
 .mcp.json
+
+# Local working area — never push
+tmp/
