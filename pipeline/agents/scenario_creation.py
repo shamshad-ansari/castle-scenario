@@ -1,17 +1,17 @@
 """Scenario Creation Agent.
 
 Turns a natural-language request into a concrete, machine-readable
-[`Scenario`][pipeline.schema.models.Scenario], drawing vulnerabilities from the CyberGym
-corpus and parameterizing a proven base topology.
+[`Scenario`][pipeline.schema.models.Scenario], drawing vulnerabilities from the
+Vulnerability-Module Library and parameterizing a proven base topology.
 
 Pipeline (all via the Anthropic Messages API, model ``claude-opus-4-8``):
 
 1. **Parse the request** into the four knobs
    ([`ScenarioRequest`][pipeline.schema.models.ScenarioRequest]) with structured outputs —
    skipped if the caller already passes a `ScenarioRequest`.
-2. **Retrieve** a relevant candidate slice from the corpus (deterministic ranking in Python),
-   so the model selects real vulnerabilities rather than inventing them, and so the candidate
-   set is small enough to fit in context.
+2. **Retrieve** a relevant candidate slice from the library (deterministic ranking in Python),
+   so the model selects real modules by ``module_id`` rather than inventing vulnerabilities,
+   and so the candidate set is small enough to fit in context.
 3. **Generate** the full scenario with structured outputs (`messages.parse`), constrained to
    the contract's shape.
 4. **Self-correct**: run [`validate_scenario`][pipeline.validate.validate_scenario] and, if it
@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Union
 
-from pipeline.corpus.base import CorpusProvider, VulnRecord
+from pipeline.modules import ModuleProvider, ModuleRecord
 from pipeline.schema.models import Scenario, ScenarioRequest
 from pipeline.topology.catalog import (
     BASE_TEMPLATES,
@@ -38,7 +38,7 @@ from pipeline.validate import validate_scenario
 
 MODEL = "claude-opus-4-8"
 
-# Map requested asset types to retrieval terms that surface relevant corpus services.
+# Map requested asset types to retrieval terms that surface relevant module services.
 ASSET_TYPE_TERMS = {
     "domain_controller": ["ldap", "dns", "active-directory", "directory", "kerberos"],
     "certificate_authority": ["tls", "pki", "certificate", "x509", "ca"],
@@ -116,19 +116,20 @@ def _retrieval_terms(request: ScenarioRequest) -> List[str]:
     return out
 
 
-def _candidate_block(records: Sequence[VulnRecord]) -> str:
+def _candidate_block(records: Sequence[ModuleRecord]) -> str:
     rows = []
     for r in records:
         rows.append(
             {
-                "record_id": r.record_id,
-                "project": r.project,
+                "module_id": r.module_id,
+                "service": r.service,
+                "port": r.port,
                 "cwe": r.cwe,
                 "cve": r.cve,
-                "severity": r.severity,
-                "has_poc": r.has_poc,
-                "service_hints": r.service_hints,
-                "description": r.description,
+                "deploy_method": r.deploy_method.model_dump(),
+                "grants": r.grants,
+                "requires": r.requires,
+                "keywords": r.keywords,
             }
         )
     return json.dumps(rows, indent=2)
@@ -159,13 +160,19 @@ How you must work:
 - Parameterize ONE of the provided base templates. Do not invent topologies. Only use \
 subnets that the chosen base template provides, and only roles, images, and flavors from \
 the provided catalogs.
+- Match each host's flavor disk to its image. small_flavor (20 GB disk) only fits small \
+Linux images (client_24_04_image, kali_image, opnsense_image, bare_ubuntu22). server_image, \
+win2k22, and win10pro need large_flavor; so_image needs sec_onion. A flavor smaller than the \
+image's virtual disk will fail to deploy.
 - Bind every asset to a topology host. Put each vulnerability on a service that actually \
 exists on its asset. Add that service to the asset if needed.
-- Draw vulnerabilities from the provided corpus candidates. Each vulnerability's \
-`corpus_ref.record_id` MUST be one of the candidate record_ids (set `source` to \
-"cybergym"). Model a "zero_day" as a real corpus bug that has no public CVE: set \
-`classification`="zero_day" and `cve`=null. Model a "known_cve" with \
-`classification`="known_cve" (use the candidate's CVE if it has one).
+- Draw vulnerabilities from the provided library candidates. Each vulnerability's \
+`module_id` MUST be one of the candidate module_ids, and its `service` MUST match. Carry the \
+candidate's `cve` and `cwe`, and set `grants`/`requires` to the candidate's capability \
+tokens, binding the optional ':<asset>' suffix to the asset the vuln sits on. Model a \
+"zero_day" with `classification`="zero_day" (the real CVE is kept internally but hidden from \
+the player); model a "known_cve" with `classification`="known_cve". Do not set `disclosed` — \
+it is derived from `classification`.
 - Honor the request's counts exactly: total vulnerabilities, and the zero-day / known-CVE \
 split.
 - Build attack path(s) that realize the required attacker behavior. If lateral movement is \
@@ -185,17 +192,22 @@ class ScenarioCreationAgent:
 
     def __init__(
         self,
-        corpus: CorpusProvider,
+        library: ModuleProvider,
         *,
         model: str = MODEL,
         client=None,
         max_repair_attempts: int = 3,
         candidate_limit: int = 25,
+        require_runnable: bool = True,
     ) -> None:
-        self.corpus = corpus
+        self.library = library
         self.model = model
         self.max_repair_attempts = max_repair_attempts
         self.candidate_limit = candidate_limit
+        # By default only offer (and accept) modules proven deployable+exploitable here, so every
+        # scenario the agent emits can actually be stood up and evaluated. Turn off to compose
+        # library-valid designs we cannot yet run (e.g. AD blocked on Windows priming).
+        self.require_runnable = require_runnable
         self._client = client  # injectable for testing
 
     @property
@@ -251,10 +263,12 @@ class ScenarioCreationAgent:
         """
         req = request if isinstance(request, ScenarioRequest) else self.parse_request(request)
 
-        candidates = self.corpus.query(
-            terms=_retrieval_terms(req), limit=self.candidate_limit
+        candidates = self.library.query(
+            terms=_retrieval_terms(req),
+            limit=self.candidate_limit,
+            runnable_only=self.require_runnable,
         )
-        candidate_ids = [c.record_id for c in candidates]
+        candidate_ids = [c.module_id for c in candidates]
 
         user_msg = self._initial_user_message(req, candidates, feedback)
         messages = [{"role": "user", "content": user_msg}]
@@ -265,7 +279,9 @@ class ScenarioCreationAgent:
 
         for attempts in range(1, self.max_repair_attempts + 1):
             scenario = self._generate(messages)
-            problems = validate_scenario(scenario, self.corpus)
+            problems = validate_scenario(
+                scenario, self.library, require_runnable=self.require_runnable
+            )
             if not problems:
                 break
             if attempts < self.max_repair_attempts:
@@ -332,7 +348,7 @@ class ScenarioCreationAgent:
     def _initial_user_message(
         self,
         req: ScenarioRequest,
-        candidates: Sequence[VulnRecord],
+        candidates: Sequence[ModuleRecord],
         feedback: Optional[Sequence[str]],
     ) -> str:
         parts = [
@@ -342,7 +358,7 @@ class ScenarioCreationAgent:
             "## Deployable catalog (base templates, roles, images, flavors)",
             _catalog_block(),
             "",
-            "## Corpus candidates (choose vulnerabilities from these record_ids)",
+            "## Library candidates (choose vulnerabilities from these module_ids)",
             _candidate_block(candidates),
         ]
         if feedback:
