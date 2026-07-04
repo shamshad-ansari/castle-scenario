@@ -22,9 +22,9 @@ scenario is proven valid in emulation.
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Difficulty = Literal["low", "medium", "high"]
 
@@ -50,6 +50,39 @@ Severity = Literal["low", "medium", "high", "critical"]
 
 
 # --------------------------------------------------------------------------- #
+# Capability tokens — the closed chaining vocabulary (PLAN.md §12.4)            #
+# --------------------------------------------------------------------------- #
+# The contract owns this canonical set; the Vulnerability-Module Library and the validator
+# reuse the same strings so an exploit's `grants` line up with the next step's `requires`.
+# Bias toward under-modeling: expand the base set only when a real scenario forces it.
+CapabilityBase = Literal[
+    "network_reachable",
+    "user_shell_on",
+    "local_admin_on",
+    "domain_user_creds",
+    "cert_enrollment",
+    "domain_admin",
+]
+
+#: The bare base capabilities, as a tuple, for membership checks in other modules.
+CAPABILITY_TOKENS: tuple = get_args(CapabilityBase)
+
+# A *placed* capability token: a base capability with an optional ``:<asset>`` binding,
+# e.g. ``user_shell_on:web1``. The bare form (no suffix) is also valid; the library carries
+# bare tokens and the suffix is bound when the module is placed on a concrete asset.
+_CAP_PATTERN = rf"^(?:{'|'.join(CAPABILITY_TOKENS)})(?::[A-Za-z0-9_.\-]+)?$"
+
+CapabilityToken = Annotated[
+    str,
+    Field(
+        pattern=_CAP_PATTERN,
+        description="A base capability from the closed set, optionally bound to an asset "
+        "with a ':<asset>' suffix (e.g. 'user_shell_on:web1').",
+    ),
+]
+
+
+# --------------------------------------------------------------------------- #
 # Stage 1 input — the four knobs from the human request                        #
 # --------------------------------------------------------------------------- #
 class VulnerabilityConstraints(BaseModel):
@@ -57,7 +90,7 @@ class VulnerabilityConstraints(BaseModel):
 
     total: int = Field(..., description="Total number of vulnerabilities to place.")
     zero_days: int = Field(0, description="How many must be modeled as software zero-days.")
-    known_cves: int = Field(0, description="How many must map to a known CVE from the corpus.")
+    known_cves: int = Field(0, description="How many must map to a known CVE from the library.")
 
 
 class AttackBehavior(BaseModel):
@@ -113,7 +146,14 @@ class Host(BaseModel):
     roles: List[RoleAssignment] = Field(default_factory=list)
     floating_ip: bool = Field(False, description="Whether to allocate a floating IP (external reachability).")
     is_router: bool = Field(False, description="Whether this host routes between its subnets.")
-    master: bool = Field(False, description="Marks the experiment/game coordinator host.")
+    master: bool = Field(
+        False,
+        description=(
+            "Marks the bastion/coordinator host castle-vm SSH-proxies provisioning through. "
+            "Exactly one host must set this, and it must also set floating_ip so its public "
+            "address is reachable. It is the deployment's entry point, not the attack objective."
+        ),
+    )
 
 
 class Route(BaseModel):
@@ -169,41 +209,54 @@ class Asset(BaseModel):
     services: List[Service] = Field(default_factory=list)
 
 
-class CorpusRef(BaseModel):
-    """Provenance linking a vulnerability back to a record in the realistic corpus."""
-
-    source: Literal["cybergym", "synthetic"] = "cybergym"
-    record_id: Optional[str] = Field(
-        None, description="Corpus record ID. Null only for purely synthetic zero-days."
-    )
-    project: Optional[str] = Field(None, description="Upstream project the vuln lives in.")
-    commit: Optional[str] = Field(None, description="Vulnerable (pre-patch) commit, if known.")
-
-
-class Exploit(BaseModel):
-    """How the vulnerability is exploited — the part the Evaluation Agent must reproduce."""
-
-    technique: str = Field(..., description="Exploitation technique, e.g. 'unauthenticated RCE via crafted request'.")
-    mitre_attack_id: Optional[str] = Field(None, description="ATT&CK technique ID, e.g. 'T1190'.")
-    preconditions: List[str] = Field(
-        default_factory=list, description="What must be true for the exploit to work (access, creds, reachability)."
-    )
-    effect: str = Field(..., description="What the attacker gains, e.g. 'SYSTEM shell on the web server'.")
-
-
 class Vulnerability(BaseModel):
-    """A vulnerability placed on a specific asset+service, drawn from the corpus."""
+    """A vulnerability placed on a specific asset+service, realized by a library module.
+
+    The placed vulnerability references the Vulnerability-Module Library by ``module_id``
+    (the library owns the deploy method and ground-truth exploit) and carries the
+    capability-token metadata that lets the validator and Evaluation Agent prove chaining:
+    exploiting this vuln consumes the tokens in ``requires`` and produces those in ``grants``.
+
+    Zero-day handling: a ``zero_day`` is a real CVE presented to the player as undisclosed.
+    ``disclosed`` is *derived* from ``classification`` — never set it directly.
+    The ``cve`` is always retained internally for reproducibility but is stripped from the
+    player-facing export when the vuln is not disclosed (see
+    [`Scenario.player_facing_dict`][pipeline.schema.models.Scenario.player_facing_dict]).
+    """
 
     id: str = Field(..., description="Stable vuln ID referenced by attack steps.")
     asset_id: str = Field(..., description="Asset this vulnerability lives on.")
     service: str = Field(..., description="Name of the service on that asset which is vulnerable.")
+    module_id: str = Field(
+        ..., description="ID of the library module that realizes this vuln (deploy + ground-truth exploit)."
+    )
     classification: VulnClassification
+    disclosed: bool = Field(
+        False,
+        description="Derived from classification (known_cve -> true, zero_day -> false). "
+        "Drives player-facing redaction; do not set directly.",
+    )
     cwe: Optional[str] = Field(None, description="CWE identifier, e.g. 'CWE-787'.")
-    cve: Optional[str] = Field(None, description="CVE ID for known vulns; null for zero-days.")
+    cve: Optional[str] = Field(
+        None,
+        description="Real CVE ID, retained internally. Omitted from the player-facing export "
+        "when the vuln is not disclosed (zero-day).",
+    )
     description: str
     severity: Severity
-    corpus_ref: CorpusRef
-    exploit: Exploit
+    requires: List[CapabilityToken] = Field(
+        default_factory=list,
+        description="Capability tokens that must already be in the attacker's state to exploit this vuln.",
+    )
+    grants: List[CapabilityToken] = Field(
+        ..., description="Capability tokens the attacker gains by exploiting this vuln (enables the next step)."
+    )
+
+    @model_validator(mode="after")
+    def _derive_disclosure(self) -> "Vulnerability":
+        """A known CVE is public (disclosed); a zero-day is hidden from the player."""
+        self.disclosed = self.classification == "known_cve"
+        return self
 
 
 # --------------------------------------------------------------------------- #
@@ -256,6 +309,22 @@ class Scenario(BaseModel):
     assets: List[Asset]
     vulnerabilities: List[Vulnerability]
     attack_paths: List[AttackPath]
+
+    def player_facing_dict(self) -> dict:
+        """The scenario as shown to the player/attacker, with undisclosed vulns redacted.
+
+        Disclosed vulnerabilities (known CVEs) keep their ``cve`` — it is public knowledge.
+        Undisclosed vulnerabilities (zero-days) have their identifying details removed: the
+        ``cve`` and the backing ``module_id`` (which encodes the CVE) are dropped so the
+        player cannot look up the answer. The internal bundle retains everything for
+        reproducibility — call this only when exporting to the player side.
+        """
+        data = self.model_dump()
+        for vuln in data["vulnerabilities"]:
+            if not vuln.get("disclosed"):
+                vuln.pop("cve", None)
+                vuln.pop("module_id", None)
+        return data
 
 
 # --------------------------------------------------------------------------- #
