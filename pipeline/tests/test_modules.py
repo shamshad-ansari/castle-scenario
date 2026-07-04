@@ -12,7 +12,14 @@ from __future__ import annotations
 
 import re
 
-from pipeline.modules import ModuleLibraryProvider, ModuleRecord, rank_records
+from pipeline.modules import (
+    VULHUB_CVE_MAP,
+    VULHUB_PROJECT_MAP,
+    ModuleLibraryProvider,
+    ModuleRecord,
+    rank_records,
+    vulhub_ref,
+)
 from pipeline.schema.models import CAPABILITY_TOKENS
 
 # The three modules the POC vertical slice (PLAN.md §8) is built on.
@@ -84,6 +91,46 @@ def test_runnable_gate() -> None:
     print(f"OK: runnable gate — {len(runnable)} runnable modules, all self-contained; filter holds.")
 
 
+def test_vulhub_catalog() -> None:
+    """The CVE→Vulhub reference is well-formed and agrees with the seed modules' deploy refs.
+
+    The catalog is the authoring/validation reference for vulhub modules; this keeps it honest
+    and guards each seed module's stored ``deploy_method.ref`` against a typo or a wrong Vulhub
+    directory — the ref must be the canonical path the CVE maps to.
+    """
+    # Every entry is a real "project/CVE-..." shaped Vulhub path keyed by an upper-case CVE id.
+    for cve, ref in VULHUB_CVE_MAP.items():
+        assert cve == cve.upper() and cve.startswith("CVE-"), f"malformed CVE key '{cve}'"
+        project, _, tail = ref.partition("/")
+        assert project and tail.startswith("CVE-"), f"malformed vulhub path '{ref}' for {cve}"
+
+    # The project fallback only ever points at a path the CVE map also knows.
+    canonical_paths = set(VULHUB_CVE_MAP.values())
+    for fragment, ref in VULHUB_PROJECT_MAP.items():
+        assert ref in canonical_paths, f"project '{fragment}' → unknown vulhub path '{ref}'"
+
+    # Resolution prefers the CVE-exact hit, then the project fallback.
+    assert vulhub_ref(cve="CVE-2021-41773") == "httpd/CVE-2021-41773"
+    assert vulhub_ref(cve="cve-2021-44228") == "log4j/CVE-2021-44228"  # case-insensitive
+    assert vulhub_ref(project="an apache httpd box") == "httpd/CVE-2021-41773"
+    assert vulhub_ref(cve="CVE-0000-0000", project="jenkins") == "jenkins/CVE-2018-1000861"
+    assert vulhub_ref(cve="CVE-0000-0000", project="nothing-here") is None
+    assert vulhub_ref() is None
+
+    # Each seed vulhub module carrying a known CVE must store that CVE's canonical path.
+    for m in ModuleLibraryProvider().all():
+        if m.deploy_method.kind != "vulhub" or not m.cve:
+            continue
+        canonical = VULHUB_CVE_MAP.get(m.cve.upper())
+        if canonical is not None:
+            assert m.deploy_method.ref == canonical, (
+                f"module '{m.module_id}' deploys '{m.deploy_method.ref}' but {m.cve} maps to "
+                f"'{canonical}' in the vulhub catalog"
+            )
+
+    print(f"OK: vulhub catalog — {len(VULHUB_CVE_MAP)} CVEs, refs consistent with the seed library.")
+
+
 def run() -> None:
     lib = ModuleLibraryProvider()
 
@@ -136,6 +183,9 @@ def run() -> None:
 
     # The runnable gate that keeps generated scenarios deployable+evaluatable.
     test_runnable_gate()
+
+    # The CVE→Vulhub reference and its consistency with the seed library.
+    test_vulhub_catalog()
 
 
 if __name__ == "__main__":

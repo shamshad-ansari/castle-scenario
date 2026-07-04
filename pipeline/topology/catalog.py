@@ -152,6 +152,40 @@ IMAGE_VIRTUAL_GB: Dict[str, int] = {
     "so_image": 100,            # so-standaloneU (only fits sec_onion)
 }
 
+# OS family of each image, read from the vandy-kw cloud-config image_map (its entries are
+# ``[glance_name, os_family]``). castle-vm auto-injects the OS-baseline role that matches this
+# family, so a role whose provisioning must run on a given OS only works on an image of that
+# family.
+IMAGE_OS_FAMILY: Dict[str, str] = {
+    "bare_ubuntu22": "linux",
+    "server_image": "linux",
+    "client_24_04_image": "linux",
+    "kali_image": "linux",
+    "opnsense_image": "freebsd",
+    "so_image": "linux",
+    "win10pro": "windows",
+    "win2k22": "windows",
+}
+
+# Roles that must run on a host of a specific OS family. The Windows-native roles each carry
+# ``windows`` in their castle-vm ``role_spec.yaml`` ``implied_roles`` (so windows is provisioned
+# on that same host); the OPNsense roles run on the FreeBSD-based opnsense image. Pairing one of
+# these with an image of the wrong family fails deep inside provisioning — the same class of
+# late failure as a flavor/image disk mismatch — so the validator catches it up front. The
+# OS-baseline roles castle-vm injects automatically from the image family (``linux``,
+# ``register_in_domain``, ``join_domain``) are intentionally omitted.
+ROLE_REQUIRES_OS_FAMILY: Dict[str, str] = {
+    "windows": "windows",
+    "domain_controller": "windows",
+    "domain_controller_leader": "windows",
+    "root_ca": "windows",
+    "subordinate_ca": "windows",
+    "remove_control_dns": "windows",
+    "opnsense": "freebsd",
+    "opnsense_pf": "freebsd",
+    "opnsense_modbus": "freebsd",
+}
+
 
 def get_base_template(name: str) -> Optional[BaseTemplate]:
     return BASE_TEMPLATES.get(name)

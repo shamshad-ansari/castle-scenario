@@ -16,6 +16,11 @@ This package is the input library; the output store of validated scenarios lives
 
 from pipeline.modules.base import DeployMethod, ModuleProvider, ModuleRecord, rank_records
 from pipeline.modules.library import ModuleLibraryProvider
+from pipeline.modules.vulhub_catalog import (
+    VULHUB_CVE_MAP,
+    VULHUB_PROJECT_MAP,
+    vulhub_ref,
+)
 
 __all__ = [
     "DeployMethod",
@@ -23,4 +28,7 @@ __all__ = [
     "ModuleRecord",
     "ModuleLibraryProvider",
     "rank_records",
+    "VULHUB_CVE_MAP",
+    "VULHUB_PROJECT_MAP",
+    "vulhub_ref",
 ]

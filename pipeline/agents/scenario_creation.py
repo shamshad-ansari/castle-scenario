@@ -164,6 +164,10 @@ the provided catalogs.
 Linux images (client_24_04_image, kali_image, opnsense_image, bare_ubuntu22). server_image, \
 win2k22, and win10pro need large_flavor; so_image needs sec_onion. A flavor smaller than the \
 image's virtual disk will fail to deploy.
+- Match each host's roles to its image's OS. Windows-native roles (domain_controller, \
+domain_controller_leader, root_ca, subordinate_ca, remove_control_dns, windows) require a \
+Windows image (win2k22 or win10pro); the opnsense/opnsense_pf/opnsense_modbus firewall roles \
+require opnsense_image. An OS-family mismatch fails to provision.
 - Bind every asset to a topology host. Put each vulnerability on a service that actually \
 exists on its asset. Add that service to the asset if needed.
 - Draw vulnerabilities from the provided library candidates. Each vulnerability's \

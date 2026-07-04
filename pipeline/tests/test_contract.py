@@ -27,6 +27,7 @@ from pipeline.schema.models import (
     AttackStep,
     AttackBehavior,
     Host,
+    RoleAssignment,
     Scenario,
     ScenarioRequest,
     Service,
@@ -420,6 +421,30 @@ def test_heat_conversion_unchanged() -> None:
     assert "enterprise" in heat["subnets"]
 
 
+def test_role_image_os_family_mismatch_is_flagged() -> None:
+    """A Windows-native role on a Linux image is rejected before deployment.
+
+    domain_controller carries `windows` in its castle-vm role_spec, so it can only provision on
+    a Windows image. Placing it on a Linux image is a mismatch castle-vm surfaces only deep in
+    provisioning — the validator must catch it up front.
+    """
+    scenario = _sample_scenario()
+    # wks1 is win10pro and ca1 is win2k22 (both Windows images) — Windows roles there are fine.
+    scenario.topology.hosts[1].roles = [RoleAssignment(name="domain_controller_leader")]
+    scenario.topology.hosts[1].master = True
+    scenario.topology.hosts[1].floating_ip = True
+    scenario.topology.hosts[2].roles = [RoleAssignment(name="domain_controller")]
+    ok = validate_scenario(scenario, _library())
+    assert not any("needs a windows image" in p for p in ok), ok
+
+    # Now add the domain_controller role to web1 (server_image → linux): OS-family mismatch.
+    scenario.topology.hosts[0].roles = [RoleAssignment(name="domain_controller")]
+    bad = validate_scenario(scenario, _library())
+    assert any(
+        "role 'domain_controller' needs a windows image" in p and "web1" in p for p in bad
+    ), bad
+
+
 def run() -> None:
     test_sample_validates_and_round_trips()
     test_chain_unsatisfied_precondition_is_reported_with_step()
@@ -431,6 +456,7 @@ def run() -> None:
     test_player_export_hides_undisclosed_cve_but_keeps_it_internally()
     test_capability_tokens_are_a_closed_set()
     test_heat_conversion_unchanged()
+    test_role_image_os_family_mismatch_is_flagged()
     print(
         "OK: contract validates and round-trips; the state-set chaining proof passes a clean "
         "foothold -> creds -> cert_enrollment -> domain_admin chain and reports unsatisfied "

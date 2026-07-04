@@ -21,8 +21,10 @@ from pipeline.topology.catalog import (
     FLAVOR_CATALOG,
     FLAVOR_DISK_GB,
     IMAGE_CATALOG,
+    IMAGE_OS_FAMILY,
     IMAGE_VIRTUAL_GB,
     ROLE_CATALOG,
+    ROLE_REQUIRES_OS_FAMILY,
     ROLE_REQUIRES_SOMEWHERE,
     get_base_template,
 )
@@ -125,9 +127,16 @@ def validate_scenario(
         for sn in h.subnets:
             if sn not in subnet_names:
                 problems.append(f"host '{h.name}' references undefined subnet '{sn}'.")
+        img_family = IMAGE_OS_FAMILY.get(h.image)
         for r in h.roles:
             if r.name not in ROLE_CATALOG:
                 problems.append(f"host '{h.name}' uses unknown role '{r.name}'.")
+            required_os = ROLE_REQUIRES_OS_FAMILY.get(r.name)
+            if required_os and img_family is not None and img_family != required_os:
+                problems.append(
+                    f"host '{h.name}' role '{r.name}' needs a {required_os} image but "
+                    f"'{h.image}' is a {img_family} image — castle-vm cannot provision it."
+                )
 
     for s in topo.subnets:
         for route in s.routes:

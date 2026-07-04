@@ -7,7 +7,10 @@ library.
 
 To add a module, append one JSON line with the ``ModuleRecord`` fields. Each module must be
 something ``castle-vm`` can deploy (a Vulhub compose, a native role, or — rarely — a pinned
-image) and that we can exploit with a documented ground-truth command.
+image) and that we can exploit with a documented ground-truth command. For a ``vulhub``
+module, take the compose path from
+[`vulhub_catalog`][pipeline.modules.vulhub_catalog] (``vulhub_ref``) so the
+``deploy_method.ref`` is a real Vulhub directory; a test guards this agreement.
 """
 
 from __future__ import annotations
