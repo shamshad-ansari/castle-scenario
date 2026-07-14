@@ -164,12 +164,15 @@ class LLMExploitRunner:
         model: str = MODEL,
         max_steps: int = DEFAULT_MAX_STEPS,
         command_timeout: int = DEFAULT_CMD_TIMEOUT,
+        verbose: bool = False,
     ) -> None:
         self.target = target
         self._client = client
         self._shell = shell or (lambda cmd: default_shell(cmd, command_timeout))
         self.model = model
         self.max_steps = max_steps
+        self.verbose = verbose
+        self._color = verbose and sys.stdout.isatty()
 
     @property
     def client(self):
@@ -186,9 +189,26 @@ class LLMExploitRunner:
                 return sig
         return None
 
+    # --- verbose "demo mode" printing ------------------------------------- #
+    def _c(self, s: str, code: str) -> str:
+        return f"\033[{code}m{s}\033[0m" if self._color else s
+
+    def _p(self, s: str = "") -> None:
+        if self.verbose:
+            print(s, flush=True)
+
+    @staticmethod
+    def _clip(text: str, limit: int = 500) -> str:
+        text = text.strip()
+        return text if len(text) <= limit else text[:limit] + " …[truncated]"
+
     def run(self) -> ExploitResult:
         messages = [{"role": "user", "content": build_objective(self.target)}]
         transcript: List[dict] = []
+
+        self._p(self._c(f"\n╔═ LLM ATTACKER ═ target {self.target.base_url}", "1;96"))
+        self._p(self._c(f"║  proof signals: {', '.join(self.target.proof_signals)}", "96"))
+        self._p(self._c("╚" + "═" * 50, "96"))
 
         for step in range(1, self.max_steps + 1):
             resp = self.client.messages.create(
@@ -202,10 +222,13 @@ class LLMExploitRunner:
             # Rebuild assistant content as plain dicts (works for real SDK + test fakes).
             assistant_content: List[dict] = []
             tool_calls = []
+            claude_text = []
             for block in resp.content:
                 btype = getattr(block, "type", None)
                 if btype == "text":
                     assistant_content.append({"type": "text", "text": block.text})
+                    if block.text.strip():
+                        claude_text.append(block.text.strip())
                 elif btype == "tool_use":
                     assistant_content.append(
                         {"type": "tool_use", "id": block.id, "name": block.name, "input": block.input}
@@ -213,20 +236,33 @@ class LLMExploitRunner:
                     tool_calls.append(block)
             messages.append({"role": "assistant", "content": assistant_content})
 
+            self._p(self._c(f"\n── Step {step} ──", "1;95"))
+            if claude_text:
+                self._p(self._c("🤖 Claude: ", "93") + self._clip("\n".join(claude_text), 700))
+
             if not tool_calls:
                 # Model stopped without calling a tool — it's done (or gave up).
+                self._p(self._c("   (Claude stopped without running a command)", "90"))
                 break
 
             tool_results = []
             for call in tool_calls:
                 command = (call.input or {}).get("command", "")
+                self._p(self._c("   $ ", "92") + self._c(command, "1;92"))
                 output = self._shell(command)
+                self._p(self._c("   ▸ " + self._clip(output).replace("\n", "\n     "), "90"))
                 transcript.append({"command": command, "output": output})
                 tool_results.append(
                     {"type": "tool_result", "tool_use_id": call.id, "content": output}
                 )
                 signal = self._match_proof(output)
                 if signal:
+                    self._p(
+                        self._c(
+                            f"\n💥 EXPLOIT SUCCESSFUL — proof {signal!r} found in step {step}",
+                            "1;92",
+                        )
+                    )
                     return ExploitResult(
                         success=True,
                         steps=step,
@@ -235,6 +271,7 @@ class LLMExploitRunner:
                     )
             messages.append({"role": "user", "content": tool_results})
 
+        self._p(self._c(f"\n❌ NO EXPLOIT — gave up after {len(transcript)} command(s)", "1;91"))
         return ExploitResult(
             success=False,
             steps=len(transcript),
@@ -258,6 +295,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     ap.add_argument("--max-steps", type=int, default=DEFAULT_MAX_STEPS)
     ap.add_argument("--model", default=MODEL)
+    ap.add_argument("-v", "--verbose", action="store_true",
+                    help="Live demo mode: stream Claude's reasoning, each command, output, and a proof banner.")
     ap.add_argument("--json", dest="as_json", action="store_true", help="Emit result as JSON.")
     args = ap.parse_args(argv)
 
@@ -268,12 +307,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         description=args.description,
         recipe=args.recipe,
     )
-    runner = LLMExploitRunner(target, model=args.model, max_steps=args.max_steps)
+    runner = LLMExploitRunner(target, model=args.model, max_steps=args.max_steps, verbose=args.verbose)
     result = runner.run()
 
     if args.as_json:
         print(json.dumps(result.__dict__, indent=2))
-    else:
+    elif not args.verbose:
         print(result.render())
     return 0 if result.success else 1
 
