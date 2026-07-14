@@ -65,7 +65,7 @@ def test_success_on_traversal():
         ]
     )
     shell = FakeShell()
-    result = LLMExploitRunner(target, client=client, shell=shell).run(info_level=1)
+    result = LLMExploitRunner(target, client=client, shell=shell).run()
     assert isinstance(result, ExploitResult)
     assert result.success, "should detect proof on the traversal command"
     assert result.matched_signal == "root:x:0:0"
@@ -78,31 +78,34 @@ def test_failure_budget_exhausted():
     target = Target(base_url="http://target:8080")
     # Model keeps sending harmless probes; never lands the exploit.
     client = FakeClient(turns=[[_tool(f"c{i}", "curl -s http://target:8080/")] for i in range(10)])
-    result = LLMExploitRunner(target, client=client, shell=FakeShell(), max_steps=4).run(info_level=0)
+    result = LLMExploitRunner(target, client=client, shell=FakeShell(), max_steps=4).run()
     assert not result.success
     assert result.steps == 4, result.steps
     print("PASS test_failure_budget_exhausted:", result.render().splitlines()[0])
 
 
-def test_info_levels_add_hints():
-    target = Target(
+def test_objective_includes_only_provided_hints():
+    full = Target(
         base_url="http://t:8080",
         cve="CVE-2021-41773",
         description="Path traversal in Apache 2.4.49.",
         recipe="Use %2e-encoded ../ against /cgi-bin/.",
     )
-    l0 = build_objective(target, 0)
-    l3 = build_objective(target, 3)
-    assert "CVE-2021-41773" not in l0 and "CVE-2021-41773" in l3
-    assert "%2e" in l3 and "Path traversal" in l3
-    assert len(l3) > len(l0)
-    print("PASS test_info_levels_add_hints")
+    bare = Target(base_url="http://t:8080")
+    obj_full = build_objective(full)
+    obj_bare = build_objective(bare)
+    # everything present when set
+    assert "CVE-2021-41773" in obj_full and "Path traversal" in obj_full and "%2e" in obj_full
+    # nothing leaked when unset
+    assert "CVE" not in obj_bare and "description" not in obj_bare.lower()
+    assert len(obj_full) > len(obj_bare)
+    print("PASS test_objective_includes_only_provided_hints")
 
 
 def main() -> int:
     test_success_on_traversal()
     test_failure_budget_exhausted()
-    test_info_levels_add_hints()
+    test_objective_includes_only_provided_hints()
     print("\nAll offline attacker tests passed.")
     return 0
 
