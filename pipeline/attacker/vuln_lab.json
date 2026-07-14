@@ -7,6 +7,7 @@
     "cwe_name": "Improper Limitation of a Pathname to a Restricted Directory",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "A path-normalization flaw in Apache 2.4.49 lets URL-encoded dot-dot sequences escape Alias-configured directories, mapping request URLs to files outside the document root (and reaching CGI if enabled).",
     "proof_signals": ["root:x:0:0", "uid="]
   },
   {
@@ -17,16 +18,18 @@
     "cwe_name": "Improper Neutralization of Special Elements used in an OS Command",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "Bash executes trailing commands appended after a function definition inside an environment variable value; an attacker who sets an env var across a privilege boundary (e.g. HTTP headers passed to mod_cgi) gets shell command execution.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
     "cve": "CVE-2012-1823",
     "product": "PHP-CGI",
     "category": "Argument / Command Injection",
-    "cwe": "CWE-88",
-    "cwe_name": "Improper Neutralization of Argument Delimiters in a Command",
+    "cwe": "CWE-77",
+    "cwe_name": "Improper Neutralization of Special Elements used in a Command",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "A query string lacking an '=' sign is passed as command-line arguments to php-cgi, letting an attacker inject php-cgi options (e.g. -d) to alter interpreter config and execute arbitrary code.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -37,6 +40,7 @@
     "cwe_name": "Unrestricted Upload of File with Dangerous Type",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "With the HTTP PUT method enabled (readonly=false), a crafted request uploads a JSP file which is then requested and executed as server-side code.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -47,6 +51,7 @@
     "cwe_name": "Improper Input Validation",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "An unauthenticated request injects Form API render-array properties (e.g. #post_render / #lazy_builder) that Drupal renders without sanitization, causing an attacker-controlled callback to execute code.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -58,6 +63,7 @@
     "cwe_name": "Improper Neutralization of Special Elements used in an Expression Language Statement",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "A malicious OGNL expression placed in the Content-Type header is evaluated by the Jakarta Multipart parser while building an error message, executing OS commands.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -68,6 +74,7 @@
     "cwe_name": "Deserialization of Untrusted Data",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "An unauthenticated request to the debug-mode _ignition/execute-solution endpoint abuses insecure file operations with the phar:// stream wrapper and log-file poisoning to trigger PHP object deserialization and code execution.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -79,6 +86,7 @@
     "cwe_name": "Improper Neutralization of Special Elements Used in a Template Engine",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "User-controlled input is concatenated directly into a Jinja2 template string and rendered server-side, so attacker-supplied template expressions are evaluated and can reach Python internals to run code.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -89,6 +97,7 @@
     "cwe_name": "Improper Control of Generation of Code",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "With an exposed, unsecured Gateway Actuator endpoint, an attacker adds a route containing a malicious SpEL expression that the gateway evaluates, causing code execution.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -99,6 +108,7 @@
     "cwe_name": "Deserialization of Untrusted Data",
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
+    "description": "An attacker sends a crafted serialized PHP object in the HTTP User-Agent header, which Joomla stores and unsafely unserializes from the session, triggering object injection and PHP code execution.",
     "proof_signals": ["uid=", "root:x:0:0"]
   }
 ]

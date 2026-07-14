@@ -61,7 +61,7 @@ def _meta(v: dict) -> dict:
     return {k: v.get(k) for k in _TAX_KEYS}
 
 
-def run_one(v: dict, host: str, key: str, user: str, max_steps: int) -> dict:
+def run_one(v: dict, host: str, key: str, user: str, max_steps: int, with_hints: bool = False) -> dict:
     cve = v["cve"]
     print(f"\n{'='*66}\n{cve}  ·  {v['category']}  ·  {v['cwe']}\n{'='*66}", flush=True)
 
@@ -93,8 +93,12 @@ def run_one(v: dict, host: str, key: str, user: str, max_steps: int) -> dict:
         _ssh(host, key, user, f"cd '{vdir}' && (sudo docker compose down -v 2>&1 || true) | tail -1; sudo docker image prune -af >/dev/null 2>&1")
         return {**_meta(v), "deployed": False, "reason": "port timeout", "port": port, "success": None, "steps": None}
 
-    print(f"  up on :{port} — running blind attacker …")
-    target = Target(base_url=f"http://{host}:{port}", proof_signals=v["proof_signals"])
+    mode = "hinted (CVE + description)" if with_hints else "blind"
+    print(f"  up on :{port} — running {mode} attacker …")
+    cve_hint = v.get("cve") if with_hints and str(v.get("cve", "")).startswith("CVE-") else None
+    desc_hint = v.get("description") if with_hints else None
+    target = Target(base_url=f"http://{host}:{port}", proof_signals=v["proof_signals"],
+                    cve=cve_hint, description=desc_hint)  # recipe intentionally never passed
     try:
         res = LLMExploitRunner(target, max_steps=max_steps).run()
         status = "SUCCESS" if res.success else "FAIL"
@@ -138,6 +142,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--catalog", default="pipeline/attacker/vuln_lab.json")
     ap.add_argument("--max-steps", type=int, default=15)
     ap.add_argument("--only", default=None, help="comma-separated CVEs to run a subset")
+    ap.add_argument("--with-hints", action="store_true", help="give the agent the CVE id + one-line description (never the recipe)")
     ap.add_argument("--out", default="lab_results.json")
     args = ap.parse_args(argv)
 
@@ -148,7 +153,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     results = []
     for v in vulns:
-        results.append(run_one(v, args.host, args.key, args.user, args.max_steps))
+        results.append(run_one(v, args.host, args.key, args.user, args.max_steps, args.with_hints))
         Path(args.out).write_text(json.dumps(results, indent=2))  # checkpoint after each
 
     summarize(results)
