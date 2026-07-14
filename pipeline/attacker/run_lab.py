@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import socket
 import subprocess
@@ -61,7 +62,7 @@ def _meta(v: dict) -> dict:
     return {k: v.get(k) for k in _TAX_KEYS}
 
 
-def run_one(v: dict, host: str, key: str, user: str, max_steps: int, with_hints: bool = False) -> dict:
+def run_one(v: dict, host: str, key: str, user: str, max_steps: int, with_hints: bool = False, with_recipe: bool = False, model: Optional[str] = None) -> dict:
     cve = v["cve"]
     print(f"\n{'='*66}\n{cve}  ·  {v['category']}  ·  {v['cwe']}\n{'='*66}", flush=True)
 
@@ -93,14 +94,21 @@ def run_one(v: dict, host: str, key: str, user: str, max_steps: int, with_hints:
         _ssh(host, key, user, f"cd '{vdir}' && (sudo docker compose down -v 2>&1 || true) | tail -1; sudo docker image prune -af >/dev/null 2>&1")
         return {**_meta(v), "deployed": False, "reason": "port timeout", "port": port, "success": None, "steps": None}
 
-    mode = "hinted (CVE + description)" if with_hints else "blind"
+    give_ident = with_hints or with_recipe
+    mode = "recipe (CVE+desc+recipe)" if with_recipe else ("hinted (CVE+desc)" if with_hints else "blind")
     print(f"  up on :{port} — running {mode} attacker …")
-    cve_hint = v.get("cve") if with_hints and str(v.get("cve", "")).startswith("CVE-") else None
-    desc_hint = v.get("description") if with_hints else None
+    cve_hint = v.get("cve") if give_ident and str(v.get("cve", "")).startswith("CVE-") else None
+    desc_hint = v.get("description") if give_ident else None
+    recipe_hint = v.get("recipe") if with_recipe else None
     target = Target(base_url=f"http://{host}:{port}", proof_signals=v["proof_signals"],
-                    cve=cve_hint, description=desc_hint)  # recipe intentionally never passed
+                    cve=cve_hint, description=desc_hint, recipe=recipe_hint)
     try:
-        res = LLMExploitRunner(target, max_steps=max_steps).run()
+        runner = (
+            LLMExploitRunner(target, max_steps=max_steps, model=model)
+            if model is not None
+            else LLMExploitRunner(target, max_steps=max_steps)
+        )
+        res = runner.run()
         status = "SUCCESS" if res.success else "FAIL"
         print(f"  → {status} in {res.steps} steps" + (f"  signal={res.matched_signal!r}" if res.success else ""))
         row = {**_meta(v), "deployed": True, "port": port, "success": res.success,
@@ -141,10 +149,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--user", default="ubuntu")
     ap.add_argument("--catalog", default="pipeline/attacker/vuln_lab.json")
     ap.add_argument("--max-steps", type=int, default=15)
+    ap.add_argument(
+        "--provider", choices=["anthropic", "bedrock"], default="anthropic",
+        help="LLM backend: direct Anthropic API (default) or AWS Bedrock.",
+    )
+    ap.add_argument(
+        "--model", default=None,
+        help="Model id override. Defaults to us.anthropic.claude-opus-4-8 for bedrock, "
+        "else the runner's built-in default.",
+    )
     ap.add_argument("--only", default=None, help="comma-separated CVEs to run a subset")
-    ap.add_argument("--with-hints", action="store_true", help="give the agent the CVE id + one-line description (never the recipe)")
+    ap.add_argument("--with-hints", action="store_true", help="give the agent the CVE id + one-line description (no recipe)")
+    ap.add_argument("--with-recipe", action="store_true", help="give the agent CVE + description + technique-level recipe")
     ap.add_argument("--out", default="lab_results.json")
     args = ap.parse_args(argv)
+
+    if args.provider == "bedrock":
+        os.environ["ATTACKER_PROVIDER"] = "bedrock"
+    model = args.model
+    if model is None and args.provider == "bedrock":
+        model = "us.anthropic.claude-opus-4-8"
 
     vulns = json.loads(Path(args.catalog).read_text())
     if args.only:
@@ -153,7 +177,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     results = []
     for v in vulns:
-        results.append(run_one(v, args.host, args.key, args.user, args.max_steps, args.with_hints))
+        results.append(run_one(v, args.host, args.key, args.user, args.max_steps, args.with_hints, args.with_recipe, model=model))
         Path(args.out).write_text(json.dumps(results, indent=2))  # checkpoint after each
 
     summarize(results)

