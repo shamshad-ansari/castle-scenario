@@ -24,3 +24,6 @@ CLAUDE.md
 
 # Local working area — never push
 tmp/
+
+# Local issue-tracking notes — kept out of the repo
+docs/issues/
