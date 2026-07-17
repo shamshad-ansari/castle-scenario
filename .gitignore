@@ -21,3 +21,4 @@ CLAUDE.md
 
 # Ignoring MCPs
 .mcp.json
+deploy_native/inventory.ini

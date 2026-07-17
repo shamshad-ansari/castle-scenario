@@ -1,0 +1,141 @@
+---
+# Native (no-Docker) build + deploy of the intentionally vulnerable
+# Apache httpd 2.4.49 (CVE-2021-41773). Equivalent to Vulhub's
+# httpd/CVE-2021-41773 container.
+
+- name: Install build dependencies
+  become: true
+  ansible.builtin.apt:
+    name:
+      - build-essential
+      - wget
+      - libpcre3-dev
+      - libapr1-dev
+      - libaprutil1-dev
+    state: present
+    update_cache: true
+
+- name: Check if vulnerable httpd is already installed
+  ansible.builtin.stat:
+    path: "{{ install_prefix }}/bin/httpd"
+  register: httpd_binary
+
+- name: Ensure source directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ src_dir }}"
+    state: directory
+    mode: "0755"
+  when: not httpd_binary.stat.exists
+
+- name: Download httpd {{ httpd_version }} source tarball
+  become: true
+  ansible.builtin.get_url:
+    url: "{{ httpd_src_base }}httpd-{{ httpd_version }}.tar.gz"
+    dest: "{{ src_dir }}/httpd-{{ httpd_version }}.tar.gz"
+    mode: "0644"
+  when: not httpd_binary.stat.exists
+
+- name: Unpack httpd {{ httpd_version }} source
+  become: true
+  ansible.builtin.unarchive:
+    src: "{{ src_dir }}/httpd-{{ httpd_version }}.tar.gz"
+    dest: "{{ src_dir }}"
+    remote_src: true
+    creates: "{{ src_dir }}/httpd-{{ httpd_version }}/configure"
+  when: not httpd_binary.stat.exists
+
+- name: Configure httpd build (against system APR from apt)
+  become: true
+  ansible.builtin.command:
+    cmd: >-
+      ./configure
+      --prefix={{ install_prefix }}
+      --enable-cgi
+      --enable-cgid
+      --with-apr=/usr
+      --with-apr-util=/usr
+    chdir: "{{ src_dir }}/httpd-{{ httpd_version }}"
+    creates: "{{ src_dir }}/httpd-{{ httpd_version }}/config.status"
+  when: not httpd_binary.stat.exists
+
+- name: Compile httpd (make -j$(nproc))
+  become: true
+  ansible.builtin.command:
+    cmd: make -j{{ ansible_processor_vcpus | default(2) }}
+    chdir: "{{ src_dir }}/httpd-{{ httpd_version }}"
+  when: not httpd_binary.stat.exists
+  changed_when: true
+
+- name: Install httpd (make install)
+  become: true
+  ansible.builtin.command:
+    cmd: make install
+    chdir: "{{ src_dir }}/httpd-{{ httpd_version }}"
+    creates: "{{ install_prefix }}/bin/httpd"
+  when: not httpd_binary.stat.exists
+
+# ---------------------------------------------------------------------------
+# The 4 config edits that make it exploitable (Vulhub recipe) + Listen port.
+# ---------------------------------------------------------------------------
+
+- name: "Edit 1 - enable mod_cgid"
+  become: true
+  ansible.builtin.replace:
+    path: "{{ install_prefix }}/conf/httpd.conf"
+    regexp: '^#(LoadModule cgid_module modules/mod_cgid\.so)'
+    replace: '\1'
+  notify: restart apache-vuln
+
+- name: "Edit 2 - enable mod_cgi"
+  become: true
+  ansible.builtin.replace:
+    path: "{{ install_prefix }}/conf/httpd.conf"
+    regexp: '^#(LoadModule cgi_module modules/mod_cgi\.so)'
+    replace: '\1'
+  notify: restart apache-vuln
+
+- name: "Edit 3 - include httpd-autoindex.conf"
+  become: true
+  ansible.builtin.replace:
+    path: "{{ install_prefix }}/conf/httpd.conf"
+    regexp: '^#(Include conf/extra/httpd-autoindex\.conf)'
+    replace: '\1'
+  notify: restart apache-vuln
+
+- name: "Edit 4 - open the root <Directory /> block (Require all denied -> granted)"
+  become: true
+  ansible.builtin.replace:
+    path: "{{ install_prefix }}/conf/httpd.conf"
+    # only inside the <Directory /> ... </Directory> block, flip denied->granted
+    regexp: '(?s)(<Directory\s*/>.*?)Require all denied(.*?</Directory>)'
+    replace: '\1Require all granted\2'
+  notify: restart apache-vuln
+
+- name: "Set Listen {{ listen_port }} (replace default Listen 80)"
+  become: true
+  ansible.builtin.replace:
+    path: "{{ install_prefix }}/conf/httpd.conf"
+    regexp: '^Listen\s+\d+'
+    replace: "Listen {{ listen_port }}"
+  notify: restart apache-vuln
+
+# ---------------------------------------------------------------------------
+# systemd unit
+# ---------------------------------------------------------------------------
+
+- name: Install apache-vuln.service systemd unit
+  become: true
+  ansible.builtin.template:
+    src: apache-vuln.service.j2
+    dest: /etc/systemd/system/apache-vuln.service
+    mode: "0644"
+  notify: restart apache-vuln
+
+- name: Enable and start apache-vuln.service
+  become: true
+  ansible.builtin.systemd:
+    name: apache-vuln.service
+    state: started
+    enabled: true
+    daemon_reload: true

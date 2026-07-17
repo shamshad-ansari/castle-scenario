@@ -1,0 +1,13 @@
+[Unit]
+Description=Vulnerable Apache httpd {{ httpd_version }} (CVE-2021-41773)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart={{ install_prefix }}/bin/httpd -D FOREGROUND
+ExecReload={{ install_prefix }}/bin/httpd -k restart
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
