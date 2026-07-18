@@ -22,3 +22,9 @@ CLAUDE.md
 # Ignoring MCPs
 .mcp.json
 deploy_native/inventory.ini
+
+# experiment run outputs (regenerable via run_lab)
+pipeline/attacker/lab_*.json
+pipeline/attacker/spring_result.json
+pipeline/attacker/runs/
+*.log
