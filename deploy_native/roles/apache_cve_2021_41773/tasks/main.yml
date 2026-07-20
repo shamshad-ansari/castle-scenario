@@ -83,7 +83,7 @@
   become: true
   ansible.builtin.replace:
     path: "{{ install_prefix }}/conf/httpd.conf"
-    regexp: '^#(LoadModule cgid_module modules/mod_cgid\.so)'
+    regexp: '^\s*#\s*(LoadModule cgid_module modules/mod_cgid\.so)'
     replace: '\1'
   notify: restart apache-vuln
 
@@ -91,7 +91,7 @@
   become: true
   ansible.builtin.replace:
     path: "{{ install_prefix }}/conf/httpd.conf"
-    regexp: '^#(LoadModule cgi_module modules/mod_cgi\.so)'
+    regexp: '^\s*#\s*(LoadModule cgi_module modules/mod_cgi\.so)'
     replace: '\1'
   notify: restart apache-vuln
 
@@ -99,7 +99,7 @@
   become: true
   ansible.builtin.replace:
     path: "{{ install_prefix }}/conf/httpd.conf"
-    regexp: '^#(Include conf/extra/httpd-autoindex\.conf)'
+    regexp: '^\s*#\s*(Include conf/extra/httpd-autoindex\.conf)'
     replace: '\1'
   notify: restart apache-vuln
 
