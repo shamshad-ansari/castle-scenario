@@ -1,0 +1,22 @@
+<?php
+/* Native equivalent of Vulhub's phpmyadmin/CVE-2018-12613 config.inc.php.
+ * auth_type 'config' => phpMyAdmin auto-connects with the stored creds and shows
+ * no login page, which is what makes the index.php `target` LFI reachable without
+ * authentication. CASTLE lab only. */
+$cfg['blowfish_secret'] = '{{ blowfish_secret }}';
+
+$i = 0;
+$i++;
+$cfg['Servers'][$i]['auth_type']   = 'config';
+$cfg['Servers'][$i]['host']        = '{{ db_host }}';
+$cfg['Servers'][$i]['port']        = 3306;
+$cfg['Servers'][$i]['connect_type'] = 'tcp';
+$cfg['Servers'][$i]['compress']    = false;
+$cfg['Servers'][$i]['AllowNoPassword'] = false;
+$cfg['Servers'][$i]['user']        = '{{ db_user }}';
+$cfg['Servers'][$i]['password']    = '{{ db_password }}';
+
+$cfg['DefaultLang']   = 'en';
+$cfg['ServerDefault'] = 1;
+$cfg['UploadDir']     = '';
+$cfg['SaveDir']       = '';
