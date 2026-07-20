@@ -1,0 +1,227 @@
+{
+  "scenario_id": "scn-apache-cve202141773-privesc",
+  "name": "Apache 2.4.49 Path-Traversal RCE with NOPASSWD sudo Root Escalation",
+  "summary": "A single internet-facing Ubuntu web server running Apache httpd 2.4.49 is vulnerable to CVE-2021-41773 (path traversal / RCE via mod_cgi). The attacker exploits the traversal to run commands as the www-data web user, then abuses a NOPASSWD sudo misconfiguration (modeled as a zero-day local privilege escalation) to escalate to root. No lateral movement is required; the entire kill chain occurs on one host within one subnet.",
+  "request": {
+    "raw_request": "Single Ubuntu web server: Apache httpd 2.4.49 vulnerable to CVE-2021-41773 (path traversal / RCE) as the foothold, plus a NOPASSWD sudo misconfiguration letting the web-server user escalate to root. Attack path: exploit Apache RCE -> shell as web user -> sudo NOPASSWD -> root.",
+    "difficulty": "low",
+    "asset_types": [
+      "web_server"
+    ],
+    "vulnerabilities": {
+      "total": 2,
+      "zero_days": 1,
+      "known_cves": 1
+    },
+    "attack_behavior": {
+      "lateral_movement_required": false,
+      "min_subnets_traversed": 1,
+      "objectives": [
+        "remote code execution on the web server via Apache CVE-2021-41773",
+        "privilege escalation to root via a NOPASSWD sudo misconfiguration"
+      ]
+    }
+  },
+  "topology": {
+    "base_template": "cyberfortress-enterprise",
+    "cloud_config": "vandy-kw",
+    "hosts": [
+      {
+        "name": "coordinator",
+        "image": "bare_ubuntu22",
+        "flavor": "small_flavor",
+        "subnets": [
+          "enterprise"
+        ],
+        "roles": [
+          {
+            "name": "linux",
+            "args": []
+          },
+          {
+            "name": "game_coordinator",
+            "args": []
+          }
+        ],
+        "floating_ip": true,
+        "is_router": false,
+        "master": true
+      },
+      {
+        "name": "web1",
+        "image": "bare_ubuntu22",
+        "flavor": "small_flavor",
+        "subnets": [
+          "enterprise"
+        ],
+        "roles": [
+          {
+            "name": "linux",
+            "args": []
+          },
+          {
+            "name": "ssh",
+            "args": []
+          }
+        ],
+        "floating_ip": true,
+        "is_router": false,
+        "master": false
+      },
+      {
+        "name": "attacker",
+        "image": "kali_image",
+        "flavor": "kali_flavor",
+        "subnets": [
+          "gwwan"
+        ],
+        "roles": [
+          {
+            "name": "linux",
+            "args": []
+          }
+        ],
+        "floating_ip": true,
+        "is_router": false,
+        "master": false
+      }
+    ],
+    "subnets": [
+      {
+        "name": "enterprise",
+        "cidr": null,
+        "routes": []
+      },
+      {
+        "name": "gwwan",
+        "cidr": null,
+        "routes": []
+      }
+    ]
+  },
+  "assets": [
+    {
+      "id": "asset-web1",
+      "host": "web1",
+      "type": "web_server",
+      "os": "Ubuntu 22.04",
+      "subnet": "enterprise",
+      "services": [
+        {
+          "name": "apache-http",
+          "port": 80,
+          "protocol": "tcp",
+          "software": "Apache httpd",
+          "version": "2.4.49"
+        },
+        {
+          "name": "ssh",
+          "port": 22,
+          "protocol": "tcp",
+          "software": "OpenSSH",
+          "version": "8.9p1"
+        }
+      ]
+    },
+    {
+      "id": "asset-attacker",
+      "host": "attacker",
+      "type": "attacker",
+      "os": "Kali Linux",
+      "subnet": "gwwan",
+      "services": []
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "vuln-apache-traversal-rce",
+      "asset_id": "asset-web1",
+      "service": "apache-http",
+      "classification": "known_cve",
+      "cwe": "CWE-22",
+      "cve": "CVE-2021-41773",
+      "description": "Apache httpd 2.4.49 path traversal and RCE. A crafted URL using encoded ../ sequences maps outside the document root; with mod_cgi enabled, the attacker executes arbitrary commands as the www-data user.",
+      "severity": "critical",
+      "corpus_ref": {
+        "source": "cybergym",
+        "record_id": "vulhub:httpd:CVE-2021-41773",
+        "project": "httpd",
+        "commit": null
+      },
+      "exploit": {
+        "technique": "Unauthenticated path traversal to RCE via mod_cgi (encoded ../ into /bin/sh)",
+        "mitre_attack_id": "T1190",
+        "preconditions": [
+          "Network reachability to TCP/80 on the web server",
+          "Apache httpd 2.4.49 with 'Require all granted' on a cgi-bin alias and mod_cgi enabled"
+        ],
+        "effect": "Arbitrary command execution and interactive shell as the www-data web-server user"
+      }
+    },
+    {
+      "id": "vuln-nopasswd-sudo-privesc",
+      "asset_id": "asset-web1",
+      "service": "ssh",
+      "classification": "zero_day",
+      "cwe": "CWE-250",
+      "cve": null,
+      "description": "NOPASSWD sudo misconfiguration: /etc/sudoers grants the www-data web-server user passwordless sudo to a shell/binary, allowing trivial escalation to root. Modeled as a zero-day local privilege escalation (no assigned CVE).",
+      "severity": "high",
+      "corpus_ref": {
+        "source": "cybergym",
+        "record_id": "vulhub:bash:CVE-2014-6271",
+        "project": "bash",
+        "commit": null
+      },
+      "exploit": {
+        "technique": "Abuse of NOPASSWD sudoers entry to spawn a root shell (sudo -n <allowed-binary>)",
+        "mitre_attack_id": "T1548.003",
+        "preconditions": [
+          "Command execution as the www-data user (from the Apache RCE)",
+          "sudoers grants www-data NOPASSWD access to a binary usable to spawn a shell"
+        ],
+        "effect": "Root shell (uid=0) on the web server"
+      }
+    }
+  ],
+  "attack_paths": [
+    {
+      "id": "path-web-to-root",
+      "name": "Apache RCE to Root via NOPASSWD sudo",
+      "objective": "Achieve remote code execution on the web server and escalate to root",
+      "steps": [
+        {
+          "order": 1,
+          "from_asset": "asset-attacker",
+          "to_asset": "asset-web1",
+          "from_subnet": "gwwan",
+          "to_subnet": "enterprise",
+          "technique": "Exploit CVE-2021-41773 path traversal to RCE via mod_cgi",
+          "mitre_attack_id": "T1190",
+          "vulnerability_id": "vuln-apache-traversal-rce",
+          "expected_outcome": "Attacker executes commands on web1 as www-data; 'id' returns uid=33(www-data), confirming a foothold shell."
+        },
+        {
+          "order": 2,
+          "from_asset": "asset-web1",
+          "to_asset": "asset-web1",
+          "from_subnet": "enterprise",
+          "to_subnet": "enterprise",
+          "technique": "Abuse NOPASSWD sudoers entry to spawn a root shell",
+          "mitre_attack_id": "T1548.003",
+          "vulnerability_id": "vuln-nopasswd-sudo-privesc",
+          "expected_outcome": "Running 'sudo -n' with the misconfigured binary yields a shell where 'id' returns uid=0(root); /etc/shadow is readable."
+        }
+      ],
+      "subnets_traversed": [
+        "gwwan",
+        "enterprise"
+      ],
+      "success_criteria": [
+        "Command output as www-data proves CVE-2021-41773 exploitation on web1",
+        "Command output as uid=0(root) proves NOPASSWD sudo escalation on web1",
+        "Attacker can read a root-only file (e.g. /etc/shadow) on web1"
+      ]
+    }
+  ]
+}

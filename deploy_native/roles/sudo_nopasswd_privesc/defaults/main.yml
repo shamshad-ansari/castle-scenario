@@ -1,0 +1,8 @@
+---
+# The low-privilege account that gets NOPASSWD sudo. Defaults to "daemon",
+# the account the Apache worker/CGI runs as, so this privesc chains directly
+# off the web RCE foothold (CVE-2021-41773 -> code exec as daemon -> root).
+privesc_user: "daemon"
+
+# Drop-in sudoers file that plants the misconfiguration.
+sudoers_file: /etc/sudoers.d/90-castle-privesc

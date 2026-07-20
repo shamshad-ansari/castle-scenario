@@ -1,6 +1,10 @@
 ---
-- name: Deploy vulnerable Apache httpd 2.4.49 (CVE-2021-41773) natively
+# Deploy the native (no-Docker) vulnerability chain onto a target host:
+#   1. apache_cve_2021_41773  — Apache 2.4.49 path-traversal / RCE foothold
+#   2. sudo_nopasswd_privesc  — NOPASSWD sudo misconfig → privesc to root
+- name: Deploy native vulnerability chain (Apache RCE foothold -> sudo privesc)
   hosts: targets
   gather_facts: true
   roles:
     - apache_cve_2021_41773
+    - sudo_nopasswd_privesc

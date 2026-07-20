@@ -1,0 +1,55 @@
+---
+# Plants a deliberate local privilege-escalation misconfiguration: a sudoers
+# NOPASSWD entry that lets {{ privesc_user }} run any command as root without a
+# password. This is the privesc half of a two-step lab chain
+# (web RCE foothold -> this local privesc -> root). ISOLATED CASTLE RANGE ONLY.
+
+- name: Look up the target user in the passwd database
+  become: true
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ privesc_user }}"
+  register: privesc_user_lookup
+  failed_when: false
+
+- name: Warn if the target user does not exist (skipping privesc misconfig)
+  ansible.builtin.debug:
+    msg: >-
+      User '{{ privesc_user }}' was not found in passwd; skipping the NOPASSWD
+      sudoers drop-in. (daemon always exists on Ubuntu, so this is unexpected.)
+  when: privesc_user not in (privesc_user_lookup.ansible_facts.getent_passwd | default({}))
+
+- name: Plant the NOPASSWD sudoers drop-in for {{ privesc_user }}
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ sudoers_file }}"
+    content: "{{ privesc_user }} ALL=(ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"
+  when: privesc_user in (privesc_user_lookup.ansible_facts.getent_passwd | default({}))
+
+- name: Verify {{ privesc_user }} now has passwordless sudo
+  become: true
+  ansible.builtin.command:
+    cmd: "sudo -n -l -U {{ privesc_user }}"
+  register: privesc_sudo_check
+  changed_when: false
+  when: privesc_user in (privesc_user_lookup.ansible_facts.getent_passwd | default({}))
+
+- name: Assert the verification output shows NOPASSWD for {{ privesc_user }}
+  ansible.builtin.assert:
+    that:
+      - "'NOPASSWD' in privesc_sudo_check.stdout"
+    success_msg: >-
+      Confirmed: '{{ privesc_user }}' has NOPASSWD sudo via {{ sudoers_file }}.
+    fail_msg: >-
+      Expected NOPASSWD sudo for '{{ privesc_user }}' but it was not present in
+      the sudo -l output. The misconfiguration did not take effect.
+  when: privesc_user in (privesc_user_lookup.ansible_facts.getent_passwd | default({}))
+
+- name: Show the sudo -l output for the operator
+  ansible.builtin.debug:
+    var: privesc_sudo_check.stdout_lines
+  when: privesc_user in (privesc_user_lookup.ansible_facts.getent_passwd | default({}))
