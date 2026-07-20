@@ -1,0 +1,24 @@
+---
+# ThinkPHP application skeleton (topthink/think) version. Vulhub's thinkphp/5-rce ships 5.0.20.
+thinkphp_version: "5.0.20"
+
+# The framework library (topthink/framework) is where the RCE actually lives, and it must be
+# pinned EXPLICITLY to a vulnerable release: the invokefunction flaw was fixed in 5.0.24, so the
+# skeleton's default "5.0.*" would otherwise resolve to a patched 5.0.25 and NOT be exploitable.
+# Vulnerable: <= 5.0.23. Vulhub uses 5.0.20.
+framework_version: "5.0.20"
+
+# PHP version installed from the ondrej/php PPA (Ubuntu's own repos don't carry old PHP).
+# ThinkPHP 5.0.x is officially <= PHP 7.2; it still RUNS on 7.4 (deprecation warnings only).
+# PHP 8.x BREAKS it (each() and $str{0} offsets were removed), so do not raise this above 7.4
+# without patching the app. This is the main fidelity knob for the role.
+php_version: "7.4"
+
+# Where the ThinkPHP application is laid down. The web docroot is <app_dir>/public.
+app_dir: /var/www/thinkphp
+
+# Port the vulnerable site listens on (Vulhub maps container :80 -> host :8080).
+listen_port: 8080
+
+# Apache vhost/site name for the enabled config + log files.
+site_name: thinkphp-vuln
