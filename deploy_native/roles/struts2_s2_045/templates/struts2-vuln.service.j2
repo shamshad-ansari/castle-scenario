@@ -1,0 +1,20 @@
+# Vulnerable Apache Struts {{ struts_version }} (S2-045 / CVE-2017-5638) served by Tomcat
+# {{ tomcat_version }}. Native equivalent of Vulhub's struts2/s2-045 container. CASTLE lab only.
+[Unit]
+Description=Struts2 S2-045 vulnerable Tomcat ({{ struts_version }})
+After=network.target
+
+[Service]
+Type=forking
+User=tomcat
+Group=tomcat
+Environment=JAVA_HOME={{ java_home }}
+Environment=CATALINA_HOME={{ install_dir }}
+Environment=CATALINA_BASE={{ install_dir }}
+Environment=CATALINA_PID={{ install_dir }}/temp/tomcat.pid
+ExecStart={{ install_dir }}/bin/startup.sh
+ExecStop={{ install_dir }}/bin/shutdown.sh
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
