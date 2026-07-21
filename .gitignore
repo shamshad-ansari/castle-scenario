@@ -22,6 +22,13 @@ CLAUDE.md
 # Ignoring MCPs
 .mcp.json
 deploy_native/inventory.ini
+deploy_native/inventory_lateral.ini
+
+# Generated attacker credentials (private keys) — never commit
+deploy_native/.generated_creds/
+
+# Demo run transcripts may capture looted private keys — keep local only
+docs/demo_*_transcript.txt
 
 # experiment run outputs (regenerable via run_lab)
 pipeline/attacker/lab_*.json

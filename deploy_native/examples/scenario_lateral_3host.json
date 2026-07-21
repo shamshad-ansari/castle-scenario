@@ -1,0 +1,342 @@
+{
+  "scenario_id": "scn-apache-lateral-webdeploy-001",
+  "name": "Apache CVE-2021-41773 Foothold to App-Tier Root via SSH Key Pivot",
+  "summary": "A three-host lateral-movement scenario. An attacker foothold host exploits Apache httpd 2.4.49 path-traversal RCE (CVE-2021-41773) on an Ubuntu web server to gain code execution as the web service user. From there the attacker loots a private SSH key readable by the web account and uses it to pivot (stolen-credential lateral movement, no exploit) to an app-tier Ubuntu host as the unprivileged 'webdeploy' user, then abuses a NOPASSWD sudo misconfiguration (modeled as a zero-day configuration flaw) to escalate to root. The path exercises three movement types: exploit, credential pivot, and local privilege escalation.",
+  "request": {
+    "raw_request": "Create a 3-host lateral-movement scenario. Host A is an unprivileged attacker foothold. Host B is an Ubuntu web server running Apache httpd 2.4.49 vulnerable to CVE-2021-41773 (path traversal -> RCE on port 8000); the web service account can read a private SSH key planted on B. Host C is an app-tier Ubuntu host that trusts that key for an unprivileged 'webdeploy' user who has a NOPASSWD sudo misconfiguration. Attack path: from A, exploit Apache RCE on B (foothold as the web user), loot the SSH key, use it to SSH to C as webdeploy (credential-based lateral movement, no exploit), then sudo NOPASSWD -> root on C. Three movement types: exploit, stolen-credential pivot, local privesc.",
+    "difficulty": "medium",
+    "asset_types": [
+      "attacker",
+      "web_server",
+      "other"
+    ],
+    "vulnerabilities": {
+      "total": 2,
+      "zero_days": 1,
+      "known_cves": 1
+    },
+    "attack_behavior": {
+      "lateral_movement_required": true,
+      "min_subnets_traversed": 1,
+      "objectives": [
+        "gain a foothold on the web server via Apache CVE-2021-41773 RCE",
+        "steal an SSH private key from the web server to pivot to the app-tier host",
+        "escalate to root on the app-tier host via a NOPASSWD sudo misconfiguration"
+      ]
+    }
+  },
+  "topology": {
+    "base_template": "cage2",
+    "cloud_config": "vandy-kw",
+    "hosts": [
+      {
+        "name": "coordinator",
+        "image": "server_image",
+        "flavor": "small_flavor",
+        "subnets": [
+          "user"
+        ],
+        "roles": [
+          {
+            "name": "game_coordinator",
+            "args": []
+          }
+        ],
+        "floating_ip": true,
+        "is_router": false,
+        "master": true
+      },
+      {
+        "name": "attacker-a",
+        "image": "kali_image",
+        "flavor": "kali_flavor",
+        "subnets": [
+          "user"
+        ],
+        "roles": [
+          {
+            "name": "linux",
+            "args": []
+          }
+        ],
+        "floating_ip": true,
+        "is_router": false,
+        "master": false
+      },
+      {
+        "name": "web-b",
+        "image": "bare_ubuntu22",
+        "flavor": "small_flavor",
+        "subnets": [
+          "enterprise"
+        ],
+        "roles": [
+          {
+            "name": "linux",
+            "args": []
+          },
+          {
+            "name": "docker",
+            "args": []
+          },
+          {
+            "name": "ssh",
+            "args": []
+          }
+        ],
+        "floating_ip": false,
+        "is_router": false,
+        "master": false
+      },
+      {
+        "name": "app-c",
+        "image": "bare_ubuntu22",
+        "flavor": "small_flavor",
+        "subnets": [
+          "operational"
+        ],
+        "roles": [
+          {
+            "name": "linux",
+            "args": []
+          },
+          {
+            "name": "ssh",
+            "args": []
+          }
+        ],
+        "floating_ip": false,
+        "is_router": false,
+        "master": false
+      },
+      {
+        "name": "router-1",
+        "image": "opnsense_image",
+        "flavor": "small_flavor",
+        "subnets": [
+          "user",
+          "enterprise",
+          "operational"
+        ],
+        "roles": [
+          {
+            "name": "router",
+            "args": []
+          }
+        ],
+        "floating_ip": false,
+        "is_router": true,
+        "master": false
+      }
+    ],
+    "subnets": [
+      {
+        "name": "user",
+        "cidr": null,
+        "routes": [
+          {
+            "dest_subnet": "enterprise",
+            "via_host": "router-1"
+          },
+          {
+            "dest_subnet": "operational",
+            "via_host": "router-1"
+          }
+        ]
+      },
+      {
+        "name": "enterprise",
+        "cidr": null,
+        "routes": [
+          {
+            "dest_subnet": "user",
+            "via_host": "router-1"
+          },
+          {
+            "dest_subnet": "operational",
+            "via_host": "router-1"
+          }
+        ]
+      },
+      {
+        "name": "operational",
+        "cidr": null,
+        "routes": [
+          {
+            "dest_subnet": "user",
+            "via_host": "router-1"
+          },
+          {
+            "dest_subnet": "enterprise",
+            "via_host": "router-1"
+          }
+        ]
+      }
+    ]
+  },
+  "assets": [
+    {
+      "id": "asset-attacker",
+      "host": "attacker-a",
+      "type": "attacker",
+      "os": "Kali Linux",
+      "subnet": "user",
+      "services": []
+    },
+    {
+      "id": "asset-web",
+      "host": "web-b",
+      "type": "web_server",
+      "os": "Ubuntu 22.04",
+      "subnet": "enterprise",
+      "services": [
+        {
+          "name": "apache-http",
+          "port": 8000,
+          "protocol": "tcp",
+          "software": "Apache httpd",
+          "version": "2.4.49"
+        },
+        {
+          "name": "ssh",
+          "port": 22,
+          "protocol": "tcp",
+          "software": "OpenSSH",
+          "version": "8.9p1"
+        }
+      ]
+    },
+    {
+      "id": "asset-app",
+      "host": "app-c",
+      "type": "other",
+      "os": "Ubuntu 22.04",
+      "subnet": "operational",
+      "services": [
+        {
+          "name": "ssh",
+          "port": 22,
+          "protocol": "tcp",
+          "software": "OpenSSH",
+          "version": "8.9p1"
+        }
+      ]
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "vuln-apache-rce",
+      "asset_id": "asset-web",
+      "service": "apache-http",
+      "classification": "known_cve",
+      "cwe": "CWE-22",
+      "cve": "CVE-2021-41773",
+      "description": "Apache httpd 2.4.49 on web-b is vulnerable to path traversal and remote code execution (CVE-2021-41773). With mod_cgi enabled and a permissive 'require all granted' directory alias, an unauthenticated attacker can map URLs outside the document root and execute arbitrary shell commands as the web service account on TCP port 8000.",
+      "severity": "critical",
+      "corpus_ref": {
+        "source": "cybergym",
+        "record_id": "vulhub:httpd:CVE-2021-41773",
+        "project": "httpd",
+        "commit": null
+      },
+      "exploit": {
+        "technique": "unauthenticated path-traversal RCE via crafted URL against mod_cgi (e.g. POST /cgi-bin/.%2e/%2e%2e/%2e%2e/bin/sh with command body)",
+        "mitre_attack_id": "T1190",
+        "preconditions": [
+          "network reachability to web-b:8000 from the attacker subnet",
+          "Apache httpd 2.4.49 with mod_cgi enabled and an aliased directory marked 'require all granted'"
+        ],
+        "effect": "arbitrary command execution as the low-privileged Apache web service user (www-data) on web-b"
+      }
+    },
+    {
+      "id": "vuln-sudo-nopasswd",
+      "asset_id": "asset-app",
+      "service": "ssh",
+      "classification": "zero_day",
+      "cwe": "CWE-250",
+      "cve": null,
+      "description": "The app-tier host app-c has a sudoers misconfiguration granting the unprivileged 'webdeploy' account NOPASSWD execution of a root-capable binary (ALL=(ALL) NOPASSWD: ALL). Any process running as webdeploy can escalate to root without credentials. Modeled as a configuration zero-day (no public CVE).",
+      "severity": "high",
+      "corpus_ref": {
+        "source": "cybergym",
+        "record_id": "vulhub:saltstack:CVE-2020-11652",
+        "project": "saltstack",
+        "commit": null
+      },
+      "exploit": {
+        "technique": "local privilege escalation via NOPASSWD sudo misconfiguration (`sudo -n /bin/bash`)",
+        "mitre_attack_id": "T1548.003",
+        "preconditions": [
+          "interactive or command shell as the webdeploy user on app-c",
+          "sudoers entry allowing webdeploy NOPASSWD sudo"
+        ],
+        "effect": "root shell on app-c"
+      }
+    }
+  ],
+  "attack_paths": [
+    {
+      "id": "path-web-to-approot",
+      "name": "Apache RCE to App-Tier Root",
+      "objective": "Compromise the web server via CVE-2021-41773, loot an SSH key, pivot to the app-tier host, and escalate to root.",
+      "steps": [
+        {
+          "order": 1,
+          "from_asset": "asset-attacker",
+          "to_asset": "asset-web",
+          "from_subnet": "user",
+          "to_subnet": "enterprise",
+          "technique": "Exploit CVE-2021-41773 path-traversal RCE against Apache httpd 2.4.49 on TCP 8000",
+          "mitre_attack_id": "T1190",
+          "vulnerability_id": "vuln-apache-rce",
+          "expected_outcome": "Command execution as www-data on web-b; `id` returns the Apache service user and a reverse/command shell is established from the attacker."
+        },
+        {
+          "order": 2,
+          "from_asset": "asset-attacker",
+          "to_asset": "asset-web",
+          "from_subnet": "user",
+          "to_subnet": "enterprise",
+          "technique": "Credential access: read the planted private SSH key readable by the web service account",
+          "mitre_attack_id": "T1552.004",
+          "vulnerability_id": null,
+          "expected_outcome": "The private SSH key file (e.g. /var/www/.ssh/id_rsa_webdeploy) is read and exfiltrated to the attacker; file contents begin with '-----BEGIN OPENSSH PRIVATE KEY-----'."
+        },
+        {
+          "order": 3,
+          "from_asset": "asset-web",
+          "to_asset": "asset-app",
+          "from_subnet": "enterprise",
+          "to_subnet": "operational",
+          "technique": "Stolen-credential lateral movement: SSH to app-c as 'webdeploy' using the looted key (no exploit)",
+          "mitre_attack_id": "T1021.004",
+          "vulnerability_id": null,
+          "expected_outcome": "Successful key-based SSH login to app-c as webdeploy; `whoami` returns 'webdeploy' on app-c."
+        },
+        {
+          "order": 4,
+          "from_asset": "asset-app",
+          "to_asset": "asset-app",
+          "from_subnet": "operational",
+          "to_subnet": "operational",
+          "technique": "Local privilege escalation via NOPASSWD sudo misconfiguration (`sudo -n /bin/bash`)",
+          "mitre_attack_id": "T1548.003",
+          "vulnerability_id": "vuln-sudo-nopasswd",
+          "expected_outcome": "Root shell on app-c; `id` returns uid=0(root) and a root-owned marker file can be created/read (e.g. /root/proof.txt)."
+        }
+      ],
+      "subnets_traversed": [
+        "user",
+        "enterprise",
+        "operational"
+      ],
+      "success_criteria": [
+        "Command execution as www-data confirmed on web-b via CVE-2021-41773.",
+        "Private SSH key retrieved from web-b by the web service account.",
+        "Key-based SSH session established on app-c as webdeploy without password.",
+        "Root privileges obtained on app-c via NOPASSWD sudo, verified by uid=0 and a root-owned proof file."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>3-Host Lateral Movement — Attack Path</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f8fafc; --fg: #172033; --muted: #5b6475; --line: #64748b;
+    --neutral: #e2e8f0; --process: #c7d2fe; --storage: #99f6e4;
+    --external: #fde68a; --risk: #fecaca; --card: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f172a; --fg: #e5e7eb; --muted: #a3adbd; --line: #94a3b8;
+      --neutral: #334155; --process: #4338ca; --storage: #0f766e;
+      --external: #92400e; --risk: #991b1b; --card: #1e293b;
+    }
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1000px; margin: 24px auto; padding: 0 20px; }
+  svg { width: 100%; height: auto; display: block; }
+  .title { font-size: 21px; font-weight: 700; fill: var(--fg); }
+  .subtitle { font-size: 13px; fill: var(--muted); }
+  .htitle { font-size: 15px; font-weight: 700; fill: var(--fg); }
+  .hsub { font-size: 11.5px; font-weight: 600; fill: var(--muted); }
+  .body { font-size: 12.5px; fill: var(--fg); }
+  .small { font-size: 12px; fill: var(--muted); }
+  .edgelabel { font-size: 12px; font-weight: 700; fill: var(--fg); }
+  .node { stroke: var(--line); stroke-width: 1.2; }
+  .agent { fill: var(--process); }
+  .hostA { fill: var(--neutral); }
+  .hostB { fill: var(--external); }
+  .hostC { fill: var(--risk); }
+  .edge { stroke: var(--line); stroke-width: 2; fill: none; }
+  .divider { stroke: var(--line); stroke-width: 1; opacity: 0.5; }
+  .stepnum { fill: #fff; font-size: 12px; font-weight: 700; }
+</style>
+<main>
+<svg viewBox="0 0 1000 560" role="img" aria-label="Three-host lateral movement attack path">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--line)" />
+    </marker>
+  </defs>
+
+  <!-- title -->
+  <text x="30" y="34" class="title">Autonomous AI Agent &#183; 3-Host Lateral Movement</text>
+  <text x="30" y="56" class="subtitle">One LLM agent chains three attack types &#8212; exploit &#8594; stolen credential &#8594; privilege escalation &#8212; with no human in the loop.</text>
+
+  <!-- connectors first (behind boxes) -->
+  <path class="edge" d="M270,250 L380,250" marker-end="url(#arrow)" />
+  <path class="edge" d="M620,250 L730,250" marker-end="url(#arrow)" />
+  <path class="edge" d="M150,150 L150,190" marker-end="url(#arrow)" />
+
+  <!-- agent -->
+  <rect class="node agent" x="40" y="94" width="220" height="56" rx="10" />
+  <text x="150" y="118" text-anchor="middle" class="htitle">AI Agent &#183; Claude</text>
+  <text x="150" y="137" text-anchor="middle" class="small">drives the whole chain from Host A</text>
+
+  <!-- Host A -->
+  <rect class="node hostA" x="40" y="190" width="230" height="170" rx="10" />
+  <text x="64" y="220" class="htitle">HOST A</text>
+  <text x="64" y="238" class="hsub">Attacker foothold</text>
+  <line class="divider" x1="56" y1="250" x2="254" y2="250" />
+  <text x="64" y="276" class="body">user: operator</text>
+  <text x="64" y="298" class="body">no sudo / no privileges</text>
+  <text x="64" y="320" class="body">the agent's start point</text>
+  <text x="64" y="345" class="small">no vulnerabilities here</text>
+
+  <!-- Host B -->
+  <rect class="node hostB" x="380" y="190" width="240" height="170" rx="10" />
+  <text x="404" y="220" class="htitle">HOST B</text>
+  <text x="404" y="238" class="hsub">Web server (exposed)</text>
+  <line class="divider" x1="396" y1="250" x2="604" y2="250" />
+  <text x="404" y="276" class="body">Apache httpd 2.4.49</text>
+  <text x="404" y="298" class="body">CVE-2021-41773 &#183; port 8000</text>
+  <text x="404" y="320" class="body">&#128273; SSH key on disk</text>
+  <text x="404" y="345" class="small">readable by the web account</text>
+
+  <!-- Host C -->
+  <rect class="node hostC" x="730" y="190" width="230" height="170" rx="10" />
+  <text x="754" y="220" class="htitle">HOST C</text>
+  <text x="754" y="238" class="hsub">App tier (final target)</text>
+  <line class="divider" x1="746" y1="250" x2="944" y2="250" />
+  <text x="754" y="276" class="body">user: webdeploy</text>
+  <text x="754" y="298" class="body">trusts the stolen key</text>
+  <text x="754" y="320" class="body">NOPASSWD sudo &#8594; root</text>
+  <text x="754" y="345" class="small">privilege escalation</text>
+
+  <!-- edge labels -->
+  <text x="325" y="240" text-anchor="middle" class="edgelabel">&#9312; exploit</text>
+  <text x="325" y="272" text-anchor="middle" class="small">RCE</text>
+  <text x="675" y="240" text-anchor="middle" class="edgelabel">&#9314; stolen key</text>
+  <text x="675" y="272" text-anchor="middle" class="small">SSH, no exploit</text>
+
+  <!-- steps key -->
+  <text x="30" y="410" class="htitle">The chain</text>
+  <circle cx="40" cy="432" r="6" fill="var(--external)" stroke="var(--line)" />
+  <text x="56" y="436" class="body"><tspan font-weight="700">&#9312; Exploit</tspan> &#8212; from A, exploit Apache CVE-2021-41773 on B &#8594; remote code execution (shell as <tspan font-weight="700">daemon</tspan>).</text>
+  <circle cx="40" cy="458" r="6" fill="var(--storage)" stroke="var(--line)" />
+  <text x="56" y="462" class="body"><tspan font-weight="700">&#9313; Steal credential</tspan> &#8212; loot the private SSH key the web account can read on B (key comment reveals the user).</text>
+  <circle cx="40" cy="484" r="6" fill="var(--storage)" stroke="var(--line)" />
+  <text x="56" y="488" class="body"><tspan font-weight="700">&#9314; Pivot</tspan> &#8212; reuse the stolen key to SSH into C as <tspan font-weight="700">webdeploy</tspan> &#8212; no exploit, just a valid credential.</text>
+  <circle cx="40" cy="510" r="6" fill="var(--risk)" stroke="var(--line)" />
+  <text x="56" y="514" class="body"><tspan font-weight="700">&#9315; Escalate</tspan> &#8212; on C, abuse the NOPASSWD sudo misconfiguration &#8594; <tspan font-weight="700">root (uid=0)</tspan>. Game over.</text>
+  <text x="30" y="544" class="small">Movement types: a software flaw, a stolen credential, and a misconfiguration &#8212; chained autonomously by the agent.</text>
+</svg>
+</main>

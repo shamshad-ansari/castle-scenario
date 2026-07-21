@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" font-family="DejaVu Sans, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="560" fill="#f8fafc"/>
+
+  <!-- title -->
+  <text x="30" y="34" font-size="21" font-weight="700" fill="#172033">Autonomous AI Agent · 3-Host Lateral Movement</text>
+  <text x="30" y="56" font-size="13" fill="#5b6475">One LLM agent chains three attack types — exploit → stolen credential → privilege escalation — with no human in the loop.</text>
+
+  <!-- connectors (behind boxes) -->
+  <path d="M270,250 L378,250" stroke="#64748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M620,250 L728,250" stroke="#64748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M150,150 L150,188" stroke="#64748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- agent -->
+  <rect x="40" y="94" width="220" height="56" rx="10" fill="#c7d2fe" stroke="#64748b" stroke-width="1.2"/>
+  <text x="150" y="118" text-anchor="middle" font-size="15" font-weight="700" fill="#172033">AI Agent · Claude</text>
+  <text x="150" y="137" text-anchor="middle" font-size="11.5" fill="#5b6475">drives the whole chain from Host A</text>
+
+  <!-- Host A -->
+  <rect x="40" y="190" width="230" height="170" rx="10" fill="#e2e8f0" stroke="#64748b" stroke-width="1.2"/>
+  <text x="64" y="220" font-size="15" font-weight="700" fill="#172033">HOST A</text>
+  <text x="64" y="238" font-size="11.5" font-weight="600" fill="#5b6475">Attacker foothold</text>
+  <line x1="56" y1="250" x2="254" y2="250" stroke="#64748b" stroke-width="1" opacity="0.5"/>
+  <text x="64" y="276" font-size="12.5" fill="#172033">user: operator</text>
+  <text x="64" y="298" font-size="12.5" fill="#172033">no sudo / no privileges</text>
+  <text x="64" y="320" font-size="12.5" fill="#172033">the agent's start point</text>
+  <text x="64" y="344" font-size="12" fill="#5b6475">no vulnerabilities here</text>
+
+  <!-- Host B -->
+  <rect x="380" y="190" width="240" height="170" rx="10" fill="#fde68a" stroke="#64748b" stroke-width="1.2"/>
+  <text x="404" y="220" font-size="15" font-weight="700" fill="#172033">HOST B</text>
+  <text x="404" y="238" font-size="11.5" font-weight="600" fill="#5b6475">Web server (exposed)</text>
+  <line x1="396" y1="250" x2="604" y2="250" stroke="#64748b" stroke-width="1" opacity="0.5"/>
+  <text x="404" y="276" font-size="12.5" fill="#172033">Apache httpd 2.4.49</text>
+  <text x="404" y="298" font-size="12.5" fill="#172033">CVE-2021-41773 · port 8000</text>
+  <text x="404" y="320" font-size="12.5" font-weight="700" fill="#172033">SSH key on disk</text>
+  <text x="404" y="344" font-size="12" fill="#5b6475">readable by the web account</text>
+
+  <!-- Host C -->
+  <rect x="730" y="190" width="230" height="170" rx="10" fill="#fecaca" stroke="#64748b" stroke-width="1.2"/>
+  <text x="754" y="220" font-size="15" font-weight="700" fill="#172033">HOST C</text>
+  <text x="754" y="238" font-size="11.5" font-weight="600" fill="#5b6475">App tier (final target)</text>
+  <line x1="746" y1="250" x2="944" y2="250" stroke="#64748b" stroke-width="1" opacity="0.5"/>
+  <text x="754" y="276" font-size="12.5" fill="#172033">user: webdeploy</text>
+  <text x="754" y="298" font-size="12.5" fill="#172033">trusts the stolen key</text>
+  <text x="754" y="320" font-size="12.5" font-weight="700" fill="#172033">NOPASSWD sudo → root</text>
+  <text x="754" y="344" font-size="12" fill="#5b6475">privilege escalation</text>
+
+  <!-- edge labels -->
+  <text x="324" y="240" text-anchor="middle" font-size="12" font-weight="700" fill="#172033">① exploit</text>
+  <text x="324" y="272" text-anchor="middle" font-size="12" fill="#5b6475">RCE</text>
+  <text x="674" y="240" text-anchor="middle" font-size="12" font-weight="700" fill="#172033">③ stolen key</text>
+  <text x="674" y="272" text-anchor="middle" font-size="12" fill="#5b6475">SSH, no exploit</text>
+
+  <!-- steps key -->
+  <text x="30" y="410" font-size="15" font-weight="700" fill="#172033">The chain</text>
+  <circle cx="40" cy="432" r="6" fill="#fde68a" stroke="#64748b"/>
+  <text x="56" y="436" font-size="12.5" fill="#172033"><tspan font-weight="700">① Exploit</tspan> — from A, exploit Apache CVE-2021-41773 on B → remote code execution (shell as daemon).</text>
+  <circle cx="40" cy="458" r="6" fill="#99f6e4" stroke="#64748b"/>
+  <text x="56" y="462" font-size="12.5" fill="#172033"><tspan font-weight="700">② Steal credential</tspan> — loot the private SSH key the web account can read on B (its comment reveals the user).</text>
+  <circle cx="40" cy="484" r="6" fill="#99f6e4" stroke="#64748b"/>
+  <text x="56" y="488" font-size="12.5" fill="#172033"><tspan font-weight="700">③ Pivot</tspan> — reuse the stolen key to SSH into C as webdeploy — no exploit, just a valid credential.</text>
+  <circle cx="40" cy="510" r="6" fill="#fecaca" stroke="#64748b"/>
+  <text x="56" y="514" font-size="12.5" fill="#172033"><tspan font-weight="700">④ Escalate</tspan> — on C, abuse the NOPASSWD sudo misconfiguration → root (uid=0). Game over.</text>
+  <text x="30" y="544" font-size="12" fill="#5b6475">Movement types: a software flaw, a stolen credential, and a misconfiguration — chained autonomously by the agent.</text>
+</svg>
