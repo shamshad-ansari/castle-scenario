@@ -1,0 +1,33 @@
+# Vulnerable php-cgi {{ php_version }} wiring (CVE-2012-1823), served by the distro Apache.
+# Native equivalent of Vulhub's php/CVE-2012-1823 container. CASTLE lab only.
+#
+# The flaw is in the PHP *CGI SAPI*, so the app is served through mod_actions + mod_cgid as a
+# CGI (NOT mod_php): requests for .php are handed to {{ cgi_bin_dir }}/php-cgi with the request
+# query string in QUERY_STRING. When that query string carries no literal '=', php-cgi parses
+# it as command-line arguments — the CVE.
+#
+# This file is Included at server scope, so the global Listen lives here (outside the vhost).
+Listen {{ listen_port }}
+
+<VirtualHost *:{{ listen_port }}>
+    DocumentRoot {{ docroot }}
+
+    # Expose the vulnerable interpreter as a CGI script.
+    ScriptAlias /cgi-bin/ "{{ cgi_bin_dir }}/"
+    <Directory "{{ cgi_bin_dir }}">
+        Options +ExecCGI
+        Require all granted
+    </Directory>
+
+    # Route every .php request through php-cgi via mod_actions. mod_actions preserves the
+    # original QUERY_STRING and sets REDIRECT_STATUS, so php-cgi runs the request.
+    Action php-cgi-vuln /cgi-bin/php-cgi
+    AddHandler php-cgi-vuln .php
+
+    <Directory "{{ docroot }}">
+        Options +ExecCGI
+        AllowOverride None
+        Require all granted
+        DirectoryIndex index.php
+    </Directory>
+</VirtualHost>

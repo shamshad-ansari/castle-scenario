@@ -1,0 +1,8 @@
+---
+- name: restart php-cgi-apache
+  become: true
+  ansible.builtin.systemd:
+    name: apache2.service
+    state: restarted
+    enabled: true
+    daemon_reload: true
