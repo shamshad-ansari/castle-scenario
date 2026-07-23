@@ -1,0 +1,30 @@
+hosts:
+  web1:
+    image: server_image
+    flavor: small_flavor
+    subnet: enterprise
+    floating_ip: true
+  wks1:
+    image: client_24_04_image
+    flavor: small_flavor
+    subnet: engineering
+    roles:
+      join_domain: []
+  ca1:
+    image: win2k22
+    flavor: large_flavor
+    subnet: security
+    roles:
+      subordinate_ca: []
+  dc1:
+    image: win2k22
+    flavor: large_flavor
+    subnet: security
+    master: true
+    roles:
+      domain_controller: []
+subnets:
+  enterprise: {}
+  engineering: {}
+  security: {}
+type: generator

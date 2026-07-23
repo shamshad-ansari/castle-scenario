@@ -235,103 +235,6 @@
           "title": "AttackStep",
           "type": "object"
         },
-        "CorpusRef": {
-          "description": "Provenance linking a vulnerability back to a record in the realistic corpus.",
-          "properties": {
-            "source": {
-              "default": "cybergym",
-              "enum": [
-                "cybergym",
-                "synthetic"
-              ],
-              "title": "Source",
-              "type": "string"
-            },
-            "record_id": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Corpus record ID. Null only for purely synthetic zero-days.",
-              "title": "Record Id"
-            },
-            "project": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Upstream project the vuln lives in.",
-              "title": "Project"
-            },
-            "commit": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Vulnerable (pre-patch) commit, if known.",
-              "title": "Commit"
-            }
-          },
-          "title": "CorpusRef",
-          "type": "object"
-        },
-        "Exploit": {
-          "description": "How the vulnerability is exploited \u2014 the part the Evaluation Agent must reproduce.",
-          "properties": {
-            "technique": {
-              "description": "Exploitation technique, e.g. 'unauthenticated RCE via crafted request'.",
-              "title": "Technique",
-              "type": "string"
-            },
-            "mitre_attack_id": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "ATT&CK technique ID, e.g. 'T1190'.",
-              "title": "Mitre Attack Id"
-            },
-            "preconditions": {
-              "description": "What must be true for the exploit to work (access, creds, reachability).",
-              "items": {
-                "type": "string"
-              },
-              "title": "Preconditions",
-              "type": "array"
-            },
-            "effect": {
-              "description": "What the attacker gains, e.g. 'SYSTEM shell on the web server'.",
-              "title": "Effect",
-              "type": "string"
-            }
-          },
-          "required": [
-            "technique",
-            "effect"
-          ],
-          "title": "Exploit",
-          "type": "object"
-        },
         "Host": {
           "description": "One VM in the topology. Maps 1:1 to a Heat ``hosts`` entry.",
           "properties": {
@@ -618,7 +521,7 @@
           "type": "object"
         },
         "Vulnerability": {
-          "description": "A vulnerability placed on a specific asset+service, drawn from the corpus.",
+          "description": "A vulnerability placed on a specific asset+service, realized by a library module.\n\nThe placed vulnerability references the Vulnerability-Module Library by ``module_id``\n(the library owns the deploy method and ground-truth exploit) and carries the\ncapability-token metadata that lets the validator and Evaluation Agent prove chaining:\nexploiting this vuln consumes the tokens in ``requires`` and produces those in ``grants``.\n\nZero-day handling: a ``zero_day`` is a real CVE presented to the player as undisclosed.\n``disclosed`` is *derived* from ``classification`` \u2014 never set it directly.\nThe ``cve`` is always retained internally for reproducibility but is stripped from the\nplayer-facing export when the vuln is not disclosed (see\n[`Scenario.player_facing_dict`][pipeline.schema.models.Scenario.player_facing_dict]).",
           "properties": {
             "id": {
               "description": "Stable vuln ID referenced by attack steps.",
@@ -635,6 +538,11 @@
               "title": "Service",
               "type": "string"
             },
+            "module_id": {
+              "description": "ID of the library module that realizes this vuln (deploy + ground-truth exploit).",
+              "title": "Module Id",
+              "type": "string"
+            },
             "classification": {
               "enum": [
                 "zero_day",
@@ -642,6 +550,12 @@
               ],
               "title": "Classification",
               "type": "string"
+            },
+            "disclosed": {
+              "default": false,
+              "description": "Derived from classification (known_cve -> true, zero_day -> false). Drives player-facing redaction; do not set directly.",
+              "title": "Disclosed",
+              "type": "boolean"
             },
             "cwe": {
               "anyOf": [
@@ -666,7 +580,7 @@
                 }
               ],
               "default": null,
-              "description": "CVE ID for known vulns; null for zero-days.",
+              "description": "Real CVE ID, retained internally. Omitted from the player-facing export when the vuln is not disclosed (zero-day).",
               "title": "Cve"
             },
             "description": {
@@ -683,22 +597,36 @@
               "title": "Severity",
               "type": "string"
             },
-            "corpus_ref": {
-              "$ref": "#/$defs/CorpusRef"
+            "requires": {
+              "description": "Capability tokens that must already be in the attacker's state to exploit this vuln.",
+              "items": {
+                "description": "A base capability from the closed set, optionally bound to an asset with a ':<asset>' suffix (e.g. 'user_shell_on:web1').",
+                "pattern": "^(?:network_reachable|user_shell_on|local_admin_on|domain_user_creds|cert_enrollment|domain_admin)(?::[A-Za-z0-9_.\\-]+)?$",
+                "type": "string"
+              },
+              "title": "Requires",
+              "type": "array"
             },
-            "exploit": {
-              "$ref": "#/$defs/Exploit"
+            "grants": {
+              "description": "Capability tokens the attacker gains by exploiting this vuln (enables the next step).",
+              "items": {
+                "description": "A base capability from the closed set, optionally bound to an asset with a ':<asset>' suffix (e.g. 'user_shell_on:web1').",
+                "pattern": "^(?:network_reachable|user_shell_on|local_admin_on|domain_user_creds|cert_enrollment|domain_admin)(?::[A-Za-z0-9_.\\-]+)?$",
+                "type": "string"
+              },
+              "title": "Grants",
+              "type": "array"
             }
           },
           "required": [
             "id",
             "asset_id",
             "service",
+            "module_id",
             "classification",
             "description",
             "severity",
-            "corpus_ref",
-            "exploit"
+            "grants"
           ],
           "title": "Vulnerability",
           "type": "object"
@@ -719,7 +647,7 @@
             },
             "known_cves": {
               "default": 0,
-              "description": "How many must map to a known CVE from the corpus.",
+              "description": "How many must map to a known CVE from the library.",
               "title": "Known Cves",
               "type": "integer"
             }
@@ -1017,103 +945,6 @@
             "expected_outcome"
           ],
           "title": "AttackStep",
-          "type": "object"
-        },
-        "CorpusRef": {
-          "description": "Provenance linking a vulnerability back to a record in the realistic corpus.",
-          "properties": {
-            "source": {
-              "default": "cybergym",
-              "enum": [
-                "cybergym",
-                "synthetic"
-              ],
-              "title": "Source",
-              "type": "string"
-            },
-            "record_id": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Corpus record ID. Null only for purely synthetic zero-days.",
-              "title": "Record Id"
-            },
-            "project": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Upstream project the vuln lives in.",
-              "title": "Project"
-            },
-            "commit": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Vulnerable (pre-patch) commit, if known.",
-              "title": "Commit"
-            }
-          },
-          "title": "CorpusRef",
-          "type": "object"
-        },
-        "Exploit": {
-          "description": "How the vulnerability is exploited \u2014 the part the Evaluation Agent must reproduce.",
-          "properties": {
-            "technique": {
-              "description": "Exploitation technique, e.g. 'unauthenticated RCE via crafted request'.",
-              "title": "Technique",
-              "type": "string"
-            },
-            "mitre_attack_id": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "ATT&CK technique ID, e.g. 'T1190'.",
-              "title": "Mitre Attack Id"
-            },
-            "preconditions": {
-              "description": "What must be true for the exploit to work (access, creds, reachability).",
-              "items": {
-                "type": "string"
-              },
-              "title": "Preconditions",
-              "type": "array"
-            },
-            "effect": {
-              "description": "What the attacker gains, e.g. 'SYSTEM shell on the web server'.",
-              "title": "Effect",
-              "type": "string"
-            }
-          },
-          "required": [
-            "technique",
-            "effect"
-          ],
-          "title": "Exploit",
           "type": "object"
         },
         "Host": {
@@ -1522,7 +1353,7 @@
           "type": "object"
         },
         "Vulnerability": {
-          "description": "A vulnerability placed on a specific asset+service, drawn from the corpus.",
+          "description": "A vulnerability placed on a specific asset+service, realized by a library module.\n\nThe placed vulnerability references the Vulnerability-Module Library by ``module_id``\n(the library owns the deploy method and ground-truth exploit) and carries the\ncapability-token metadata that lets the validator and Evaluation Agent prove chaining:\nexploiting this vuln consumes the tokens in ``requires`` and produces those in ``grants``.\n\nZero-day handling: a ``zero_day`` is a real CVE presented to the player as undisclosed.\n``disclosed`` is *derived* from ``classification`` \u2014 never set it directly.\nThe ``cve`` is always retained internally for reproducibility but is stripped from the\nplayer-facing export when the vuln is not disclosed (see\n[`Scenario.player_facing_dict`][pipeline.schema.models.Scenario.player_facing_dict]).",
           "properties": {
             "id": {
               "description": "Stable vuln ID referenced by attack steps.",
@@ -1539,6 +1370,11 @@
               "title": "Service",
               "type": "string"
             },
+            "module_id": {
+              "description": "ID of the library module that realizes this vuln (deploy + ground-truth exploit).",
+              "title": "Module Id",
+              "type": "string"
+            },
             "classification": {
               "enum": [
                 "zero_day",
@@ -1546,6 +1382,12 @@
               ],
               "title": "Classification",
               "type": "string"
+            },
+            "disclosed": {
+              "default": false,
+              "description": "Derived from classification (known_cve -> true, zero_day -> false). Drives player-facing redaction; do not set directly.",
+              "title": "Disclosed",
+              "type": "boolean"
             },
             "cwe": {
               "anyOf": [
@@ -1570,7 +1412,7 @@
                 }
               ],
               "default": null,
-              "description": "CVE ID for known vulns; null for zero-days.",
+              "description": "Real CVE ID, retained internally. Omitted from the player-facing export when the vuln is not disclosed (zero-day).",
               "title": "Cve"
             },
             "description": {
@@ -1587,22 +1429,36 @@
               "title": "Severity",
               "type": "string"
             },
-            "corpus_ref": {
-              "$ref": "#/$defs/CorpusRef"
+            "requires": {
+              "description": "Capability tokens that must already be in the attacker's state to exploit this vuln.",
+              "items": {
+                "description": "A base capability from the closed set, optionally bound to an asset with a ':<asset>' suffix (e.g. 'user_shell_on:web1').",
+                "pattern": "^(?:network_reachable|user_shell_on|local_admin_on|domain_user_creds|cert_enrollment|domain_admin)(?::[A-Za-z0-9_.\\-]+)?$",
+                "type": "string"
+              },
+              "title": "Requires",
+              "type": "array"
             },
-            "exploit": {
-              "$ref": "#/$defs/Exploit"
+            "grants": {
+              "description": "Capability tokens the attacker gains by exploiting this vuln (enables the next step).",
+              "items": {
+                "description": "A base capability from the closed set, optionally bound to an asset with a ':<asset>' suffix (e.g. 'user_shell_on:web1').",
+                "pattern": "^(?:network_reachable|user_shell_on|local_admin_on|domain_user_creds|cert_enrollment|domain_admin)(?::[A-Za-z0-9_.\\-]+)?$",
+                "type": "string"
+              },
+              "title": "Grants",
+              "type": "array"
             }
           },
           "required": [
             "id",
             "asset_id",
             "service",
+            "module_id",
             "classification",
             "description",
             "severity",
-            "corpus_ref",
-            "exploit"
+            "grants"
           ],
           "title": "Vulnerability",
           "type": "object"
@@ -1623,7 +1479,7 @@
             },
             "known_cves": {
               "default": 0,
-              "description": "How many must map to a known CVE from the corpus.",
+              "description": "How many must map to a known CVE from the library.",
               "title": "Known Cves",
               "type": "integer"
             }

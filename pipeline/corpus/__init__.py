@@ -1,18 +1,30 @@
-"""Realistic vulnerability corpus.
+"""Validated-Scenario Corpus — the pipeline's output store.
 
-The Scenario Creation Agent draws vulnerabilities from a realistic corpus rather than
-inventing them. The reference corpus is **CyberGym** (Wang et al., 2025,
-https://arxiv.org/abs/2506.02548) — 1,507 real-world vulnerabilities across 188 software
-projects, each derived from OSS-Fuzz: a vulnerable codebase at a pre-patch commit, a text
-description, a ground-truth proof-of-concept, and the patch commit.
+Holds scenarios that the Evaluation Agent has proven work in emulation: their attack path was
+deployed and the ground-truth exploits ran to their success signals. Only validated scenarios
+are written here, each bundled with its deployment assets, validation report, and
+reproducibility artifacts.
 
-[`CorpusProvider`][pipeline.corpus.base.CorpusProvider] is the adapter interface; swap in a
-different corpus by implementing it. [`CyberGymProvider`][pipeline.corpus.cybergym.CyberGymProvider]
-reads CyberGym-shaped JSONL and ships with a small offline seed so the pipeline runs without
-the multi-gigabyte dataset checked out.
+The word "corpus" refers only to this validated output store; the input vulnerability source
+is the Vulnerability-Module Library at [`pipeline.modules`][pipeline.modules].
+
+[`ValidatedScenarioCorpus`][pipeline.corpus.writer.ValidatedScenarioCorpus] is the writer: it
+gates every entry on **two consecutive PASS** runs (PLAN.md §12.3) and lays each bundle out in
+a documented, reloadable layout.
 """
 
-from pipeline.corpus.base import VulnRecord, CorpusProvider, rank_records
-from pipeline.corpus.cybergym import CyberGymProvider
+from pipeline.corpus.writer import (
+    DEFAULT_CORPUS_DIR,
+    REQUIRED_CONSECUTIVE_PASSES,
+    CorpusEntry,
+    ValidatedScenarioCorpus,
+    two_consecutive_pass,
+)
 
-__all__ = ["VulnRecord", "CorpusProvider", "rank_records", "CyberGymProvider"]
+__all__ = [
+    "DEFAULT_CORPUS_DIR",
+    "REQUIRED_CONSECUTIVE_PASSES",
+    "CorpusEntry",
+    "ValidatedScenarioCorpus",
+    "two_consecutive_pass",
+]

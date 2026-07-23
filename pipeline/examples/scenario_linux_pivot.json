@@ -1,0 +1,186 @@
+{
+  "scenario_id": "apache-to-internal-pivot",
+  "name": "Apache foothold to internal Jenkins pivot",
+  "summary": "An internet-facing Apache path-traversal RCE gives a foothold on a DMZ web server in the enterprise segment. From there the attacker pivots into the engineering segment and exploits an internal Jenkins CI server's Groovy meta-programming RCE to land a second shell. The path is entirely Linux container hosts (no Active Directory, no Windows), so it deploys and provisions without any domain-join or Windows key-priming dependency — a clean end-to-end slice for validating the pipeline and the lateral-movement chaining model.",
+  "request": {
+    "raw_request": "Build a medium-difficulty Linux-only scenario where an internet-facing Apache web RCE is used to pivot to an internal Jenkins CI server, requiring lateral movement across two subnets. No Active Directory.",
+    "difficulty": "medium",
+    "asset_types": [
+      "web_server"
+    ],
+    "vulnerabilities": {
+      "total": 2,
+      "zero_days": 0,
+      "known_cves": 2
+    },
+    "attack_behavior": {
+      "lateral_movement_required": true,
+      "min_subnets_traversed": 2,
+      "objectives": [
+        "pivot to the internal CI server"
+      ]
+    }
+  },
+  "topology": {
+    "base_template": "cyberfortress-enterprise",
+    "cloud_config": "vandy-kw",
+    "hosts": [
+      {
+        "name": "web1",
+        "image": "server_image",
+        "flavor": "large_flavor",
+        "subnets": [
+          "enterprise"
+        ],
+        "roles": [
+          {
+            "name": "docker",
+            "args": []
+          }
+        ],
+        "floating_ip": true,
+        "is_router": false,
+        "master": true
+      },
+      {
+        "name": "app1",
+        "image": "server_image",
+        "flavor": "large_flavor",
+        "subnets": [
+          "engineering"
+        ],
+        "roles": [
+          {
+            "name": "docker",
+            "args": []
+          }
+        ],
+        "floating_ip": false,
+        "is_router": false,
+        "master": false
+      }
+    ],
+    "subnets": [
+      {
+        "name": "enterprise",
+        "cidr": null,
+        "routes": []
+      },
+      {
+        "name": "engineering",
+        "cidr": null,
+        "routes": []
+      }
+    ]
+  },
+  "assets": [
+    {
+      "id": "web",
+      "host": "web1",
+      "type": "web_server",
+      "os": "Ubuntu 22.04",
+      "subnet": "enterprise",
+      "services": [
+        {
+          "name": "http",
+          "port": 80,
+          "protocol": "tcp",
+          "software": "Apache httpd",
+          "version": "2.4.49"
+        }
+      ]
+    },
+    {
+      "id": "app",
+      "host": "app1",
+      "type": "web_server",
+      "os": "Ubuntu 22.04",
+      "subnet": "engineering",
+      "services": [
+        {
+          "name": "http",
+          "port": 8080,
+          "protocol": "tcp",
+          "software": "Jenkins",
+          "version": null
+        }
+      ]
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "v_foothold",
+      "asset_id": "web",
+      "service": "http",
+      "module_id": "vulhub:apache:cve-2021-41773",
+      "classification": "known_cve",
+      "disclosed": true,
+      "cwe": "CWE-22",
+      "cve": "CVE-2021-41773",
+      "description": "Apache 2.4.49 path-traversal to RCE on the internet-facing DMZ web server.",
+      "severity": "high",
+      "requires": [
+        "network_reachable"
+      ],
+      "grants": [
+        "user_shell_on:web"
+      ]
+    },
+    {
+      "id": "v_pivot",
+      "asset_id": "app",
+      "service": "http",
+      "module_id": "vulhub:jenkins:cve-2018-1000861",
+      "classification": "known_cve",
+      "disclosed": true,
+      "cwe": "CWE-502",
+      "cve": "CVE-2018-1000861",
+      "description": "Jenkins Groovy meta-programming RCE on the internal CI server, reachable only from the DMZ foothold.",
+      "severity": "high",
+      "requires": [
+        "user_shell_on:web"
+      ],
+      "grants": [
+        "user_shell_on:app"
+      ]
+    }
+  ],
+  "attack_paths": [
+    {
+      "id": "ap_web_to_pivot",
+      "name": "Web foothold to internal Jenkins pivot",
+      "objective": "Chain an internet-facing Apache RCE into a second shell on the internal Jenkins CI server across two subnets.",
+      "steps": [
+        {
+          "order": 1,
+          "from_asset": null,
+          "to_asset": "web",
+          "from_subnet": null,
+          "to_subnet": "enterprise",
+          "technique": "Unauthenticated path-traversal RCE",
+          "mitre_attack_id": "T1190",
+          "vulnerability_id": "v_foothold",
+          "expected_outcome": "Interactive shell on the DMZ Apache web server."
+        },
+        {
+          "order": 2,
+          "from_asset": "web",
+          "to_asset": "app",
+          "from_subnet": "enterprise",
+          "to_subnet": "engineering",
+          "technique": "Jenkins Groovy meta-programming RCE",
+          "mitre_attack_id": "T1210",
+          "vulnerability_id": "v_pivot",
+          "expected_outcome": "Interactive shell on the internal Jenkins CI server."
+        }
+      ],
+      "subnets_traversed": [
+        "enterprise",
+        "engineering"
+      ],
+      "success_criteria": [
+        "user_shell_on the internal Jenkins host, reached only via the DMZ foothold (lateral movement across two subnets proven)."
+      ]
+    }
+  ]
+}

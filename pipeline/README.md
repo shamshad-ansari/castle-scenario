@@ -47,7 +47,7 @@ Every stage reads/writes one machine-readable object — [`pipeline/schema/model
 | `request` (difficulty, asset_types, vulnerabilities, attack_behavior) | NL parse | everything |
 | `topology` (base_template + hosts/subnets, as arrays) | Stage 1 | Stage 2 → Heat |
 | `assets` + `services` | Stage 1 | Stages 2–3 |
-| `vulnerabilities` (each cites a corpus record) | Stage 1 | Stages 2–3 |
+| `vulnerabilities` (each cites a module-library record) | Stage 1 | Stages 2–3 |
 | `attack_paths` (ordered, observable steps) | Stage 1 | **Stage 3** (must reproduce) |
 | `ValidationResult` | **Stage 3** | feedback loop / corpus |
 
@@ -63,29 +63,44 @@ map shape for deployment.
 [`pipeline/agents/scenario_creation.py`](agents/scenario_creation.py). Model: `claude-opus-4-8`.
 
 1. **Parse** the NL request into the four knobs ([`ScenarioRequest`](schema/models.py)) — structured output.
-2. **Retrieve** a relevant candidate slice from the CyberGym corpus (deterministic ranking in
-   Python) so the model selects *real* vulnerabilities and the candidate set fits in context.
-3. **Generate** the full scenario as raw JSON via `messages.create()` and validate client-side with `Scenario.model_validate_json`. (The full Scenario schema is too large for the API's structured-output grammar compiler, so structured output is not used here.)
+2. **Retrieve** a relevant candidate slice from the Vulnerability-Module Library (deterministic
+   ranking in Python) so the model selects *real* modules by `module_id` and the candidate set fits in context.
+3. **Generate** the full scenario as raw JSON via `messages.create()` and validate client-side with `Scenario.model_validate_json`. Each placed vuln references a candidate `module_id` and carries the module's `grants`/`requires` capability tokens (with the `:<asset>` binding) so the steps chain. (The full Scenario schema is too large for the API's structured-output grammar compiler, so structured output is not used here.)
 4. **Self-correct**: run [`validate_scenario`](validate.py); feed any problems back and regenerate
-   (bounded retries). The **same feedback list** is how Stage 3 closes the outer loop — pass its
-   findings via `ScenarioCreationAgent.create(request, feedback=[...])`.
+   (bounded retries). The validator's chaining proof is part of that feedback, so a broken
+   attack chain is repaired in-loop. The **same feedback list** is how Stage 3 closes the outer
+   loop — pass its findings via `ScenarioCreationAgent.create(request, feedback=[...])`.
+
+A worked output is committed under [`examples/`](examples/): the POC chain
+`Apache foothold → credential harvest → AD CS ESC1 → DCSync`, reaching `domain_admin` across
+three subnets, alongside its `to_heat_dict` handoff.
 
 [`validate_scenario`](validate.py) is a static contract checker (referential integrity, request
 counts, catalog membership, whether the attack paths actually realize the requested behavior).
 It does **not** prove emulation validity — that's Stage 3 over a live deployment.
 
-### The vulnerability corpus (CyberGym)
+### The Vulnerability-Module Library (input source)
 
-[`pipeline/corpus/`](corpus/). Reference corpus: **CyberGym** (Wang et al., 2025,
-[arXiv:2506.02548](https://arxiv.org/abs/2506.02548)) — 1,507 real-world vulnerabilities across
-188 OSS projects, each with a vulnerable codebase, description, ground-truth PoC, and patch commit.
+[`pipeline/modules/`](modules/) is the pipeline's **input** vulnerability source: the agent
+draws *real* vulnerabilities from here rather than inventing them. A module is one atomic,
+deployable, exploitable vulnerability per service or container (a Vulhub compose, a native
+castle role, or — rarely — a pinned vulnerable image), referenced by `module_id`. Each ships
+with a documented `ground_truth_exploit`, a `success_signal`, and `grants`/`requires`
+capability tokens that let the validator and Evaluation Agent prove one step enables the next.
+Scenario complexity comes from composing many atomic modules across hosts, not from any one
+module being complex.
 
-- [`CorpusProvider`](corpus/base.py) — adapter interface (swap in any corpus).
-- [`CyberGymProvider`](corpus/cybergym.py) — reads CyberGym-shaped JSONL. Ships with a **12-record
-  offline seed** ([`corpus/seed/cybergym_seed.jsonl`](corpus/seed/cybergym_seed.jsonl)) so the
-  pipeline runs without the full dataset. Point `--corpus /path/to/cybergym.jsonl` at a full export
-  for ground truth. Each record adds `service_hints`/`keywords` to map a library bug onto a
-  *deployable* service (e.g. an OpenSSL bug → a TLS-terminating web server).
+- [`ModuleProvider`](modules/base.py) — generic adapter interface (swap in any source);
+  [`ModuleRecord`](modules/base.py) is the record shape.
+- [`ModuleLibraryProvider`](modules/library.py) — default provider, reads one `ModuleRecord`
+  per JSONL line and ships a **7-module offline seed**
+  ([`modules/seed/modules.jsonl`](modules/seed/modules.jsonl)) covering the POC slice (Apache
+  2.4.49, ADCS ESC1, a DC objective) plus a few more Vulhub services. Point
+  `--library /path/to/modules.jsonl` at a larger file to grow the library.
+
+> **Naming:** `pipeline/modules/` is the *input* Vulnerability-Module Library;
+> `pipeline/corpus/` is the *output* store of **validated** scenarios. "Corpus" refers only to
+> the validated output.
 
 ---
 
@@ -109,13 +124,40 @@ stderr) — that is exactly the signal the outer loop feeds back.
 ### Offline checks (no API key)
 
 ```bash
-python -m pipeline.tests.test_contract   # corpus + validator (good & bad) + Heat conversion
+python -m pipeline.tests.test_modules    # module library: load, lookup, ranking, deploy policy
+python -m pipeline.tests.test_creation   # creation agent (stubbed client) + the worked example
 python -m pipeline.export_schema         # regenerate scenario.schema.json from the models
 ```
+
+### Run the whole loop locally with Docker (no OpenStack, no API key)
+
+The fastest way to *run and check the pipeline live* is the local docker-compose backend. It
+writes the deployment artifacts, brings every Vulhub module in the scenario up on **this machine**
+with `docker compose up` — each on a collision-free dynamic host port published on `127.0.0.1` —
+and (with `--evaluate`) runs the Evaluation Agent straight against those containers. Only the
+Vulhub (Linux/container) modules run here; `castle_role` modules (Active Directory, ADCS, …) need
+the real OpenStack range.
+
+```bash
+# Bring the all-Linux example slice up and validate it end to end:
+python -m pipeline.run_local --scenario pipeline/examples/scenario_linux_pivot.json --evaluate
+
+# Tear the local containers back down when done:
+python -m pipeline.run_local --scenario pipeline/examples/scenario_linux_pivot.json --down
+```
+
+Needs `docker` (with the compose plugin) and `git`; `--evaluate` also needs `nmap` and whatever
+binary each module's `ground_truth_exploit` invokes (e.g. castle-vm's `RBGScripts` — point at them
+with `--exploit-cwd`). The same on-host `docker compose up` also runs over SSH on real VMs after a
+live OpenStack deploy — see `run_deploy.py --live` and `deploy/seeding.py`.
 
 ---
 
 ## Roadmap — Stages 2 & 3
+
+The stage packages are scaffolded: [`pipeline/deploy/`](deploy/) (Stage 2) and
+[`pipeline/evaluate/`](evaluate/) (Stage 3) exist as placeholders; their implementations are
+pending.
 
 **Deployment Agent (Stage 2).** Input: `Scenario`. Output: deployment artifacts + a live stack.
 - `to_heat_dict(scenario.topology)` → YAML → `OpenstackStackCreator(args).create_stacks()`
@@ -132,8 +174,8 @@ python -m pipeline.export_schema         # regenerate scenario.schema.json from 
   `ScenarioCreationAgent.create(request, feedback=...)` to revise and regenerate.
 
 ### Possible enhancements
-- Tool-driven corpus retrieval (let the agent query the corpus mid-generation) instead of the
-  current retrieve-then-generate slice.
+- Tool-driven library retrieval (let the agent query the module library mid-generation) instead
+  of the current retrieve-then-generate slice.
 - Generate-from-scratch topologies behind the same contract (today: parameterize the 3 base
   templates in [`topology/catalog.py`](topology/catalog.py)).
 - Verify the `cage2` base template's subnet set against `docker-code/Config/heat/cage2.yaml`.

@@ -7,9 +7,9 @@ Examples:
 2 software zero-days, requiring lateral movement through 3 subnets." \\
       --out scenario.json
 
-    # Use the full CyberGym export instead of the offline seed, and also dump the Heat handoff:
+    # Use a larger module library instead of the offline seed, and also dump the Heat handoff:
     python -m pipeline.run_scenario_creation --request-file req.txt \\
-      --corpus /data/cybergym.jsonl --emit-heat heat.yaml --out scenario.json
+      --library /data/modules.jsonl --emit-heat heat.yaml --out scenario.json
 
 Requires ANTHROPIC_API_KEY in the environment.
 """
@@ -52,7 +52,7 @@ def _load_dotenv() -> None:
 _load_dotenv()
 
 from pipeline.agents.scenario_creation import ScenarioCreationAgent
-from pipeline.corpus.cybergym import CyberGymProvider
+from pipeline.modules import ModuleLibraryProvider
 from pipeline.topology.catalog import to_heat_dict
 
 
@@ -61,12 +61,19 @@ def _build_parser() -> argparse.ArgumentParser:
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--request", help="Natural-language scenario request.")
     src.add_argument("--request-file", help="File containing the request text.")
-    p.add_argument("--corpus", help="Path to a CyberGym JSONL export (default: bundled seed).")
+    p.add_argument("--library", help="Path to a module-library JSONL file (default: bundled seed).")
     p.add_argument("--out", help="Where to write the scenario JSON (default: stdout).")
     p.add_argument("--emit-heat", help="Also write the Heat handoff (YAML) to this path.")
     p.add_argument("--model", default=None, help="Override the Anthropic model id.")
     p.add_argument(
         "--max-repair-attempts", type=int, default=3, help="Self-correction attempts (default 3)."
+    )
+    p.add_argument(
+        "--allow-unrunnable",
+        action="store_true",
+        help="Offer modules that are library-valid but not yet runnable here (e.g. AD/castle_role "
+        "blocked on Windows priming). Off by default: only runnable modules are used, so the "
+        "generated scenario can actually be deployed and evaluated.",
     )
     return p
 
@@ -87,13 +94,16 @@ def main(argv=None) -> int:
 
     request_text = args.request or Path(args.request_file).read_text(encoding="utf-8")
 
-    corpus = CyberGymProvider(args.corpus)
-    agent_kwargs = {"max_repair_attempts": args.max_repair_attempts}
+    library = ModuleLibraryProvider(args.library)
+    agent_kwargs = {
+        "max_repair_attempts": args.max_repair_attempts,
+        "require_runnable": not args.allow_unrunnable,
+    }
     if args.model:
         agent_kwargs["model"] = args.model
-    agent = ScenarioCreationAgent(corpus, **agent_kwargs)
+    agent = ScenarioCreationAgent(library, **agent_kwargs)
 
-    print(f"[scenario-creation] corpus={getattr(corpus, '__len__', lambda: '?')()} records", file=sys.stderr)
+    print(f"[scenario-creation] library={getattr(library, '__len__', lambda: '?')()} modules", file=sys.stderr)
     result = agent.create(request_text)
 
     scenario_json = result.scenario.model_dump_json(indent=2)

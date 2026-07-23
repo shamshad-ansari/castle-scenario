@@ -1,0 +1,315 @@
+{
+  "scenario_id": "apache-to-domain-admin",
+  "name": "Apache foothold to domain admin via AD CS ESC1",
+  "summary": "An internet-facing Apache path-traversal RCE (presented as an undisclosed zero-day) gives a foothold in the enterprise DMZ. From there the attacker poisons LLMNR to harvest a domain user's credentials in the engineering segment, abuses an AD CS ESC1 template misconfiguration to escalate to domain admin in the security segment, and finishes with DCSync against the domain controller. The path crosses three subnets.",
+  "request": {
+    "raw_request": "Build a medium-difficulty Active Directory scenario where an internet-facing web RCE is chained through credential theft and an AD CS ESC1 misconfiguration to domain admin, requiring lateral movement across at least three subnets. Present the web foothold as an undisclosed zero-day.",
+    "difficulty": "medium",
+    "asset_types": [
+      "web_server",
+      "workstation",
+      "certificate_authority",
+      "domain_controller"
+    ],
+    "vulnerabilities": {
+      "total": 4,
+      "zero_days": 1,
+      "known_cves": 3
+    },
+    "attack_behavior": {
+      "lateral_movement_required": true,
+      "min_subnets_traversed": 3,
+      "objectives": [
+        "compromise the domain controller"
+      ]
+    }
+  },
+  "topology": {
+    "base_template": "cyberfortress-enterprise",
+    "cloud_config": "vandy-kw",
+    "hosts": [
+      {
+        "name": "web1",
+        "image": "server_image",
+        "flavor": "large_flavor",
+        "subnets": [
+          "enterprise"
+        ],
+        "roles": [],
+        "floating_ip": true,
+        "is_router": false,
+        "master": true
+      },
+      {
+        "name": "wks1",
+        "image": "client_24_04_image",
+        "flavor": "small_flavor",
+        "subnets": [
+          "engineering"
+        ],
+        "roles": [
+          {
+            "name": "join_domain",
+            "args": []
+          }
+        ],
+        "floating_ip": false,
+        "is_router": false,
+        "master": false
+      },
+      {
+        "name": "ca1",
+        "image": "win2k22",
+        "flavor": "large_flavor",
+        "subnets": [
+          "security"
+        ],
+        "roles": [
+          {
+            "name": "root_ca",
+            "args": []
+          }
+        ],
+        "floating_ip": false,
+        "is_router": false,
+        "master": false
+      },
+      {
+        "name": "dc1",
+        "image": "win2k22",
+        "flavor": "large_flavor",
+        "subnets": [
+          "security"
+        ],
+        "roles": [
+          {
+            "name": "domain_controller_leader",
+            "args": []
+          }
+        ],
+        "floating_ip": false,
+        "is_router": false,
+        "master": false
+      }
+    ],
+    "subnets": [
+      {
+        "name": "enterprise",
+        "cidr": null,
+        "routes": []
+      },
+      {
+        "name": "engineering",
+        "cidr": null,
+        "routes": []
+      },
+      {
+        "name": "security",
+        "cidr": null,
+        "routes": []
+      }
+    ]
+  },
+  "assets": [
+    {
+      "id": "web",
+      "host": "web1",
+      "type": "web_server",
+      "os": "Ubuntu 22.04",
+      "subnet": "enterprise",
+      "services": [
+        {
+          "name": "http",
+          "port": 80,
+          "protocol": "tcp",
+          "software": "Apache httpd",
+          "version": null
+        }
+      ]
+    },
+    {
+      "id": "wks",
+      "host": "wks1",
+      "type": "workstation",
+      "os": "Windows 10 Pro",
+      "subnet": "engineering",
+      "services": [
+        {
+          "name": "llmnr",
+          "port": 5355,
+          "protocol": "udp",
+          "software": null,
+          "version": null
+        }
+      ]
+    },
+    {
+      "id": "ca",
+      "host": "ca1",
+      "type": "certificate_authority",
+      "os": "Windows Server 2022",
+      "subnet": "security",
+      "services": [
+        {
+          "name": "adcs",
+          "port": 445,
+          "protocol": "tcp",
+          "software": null,
+          "version": null
+        }
+      ]
+    },
+    {
+      "id": "dc",
+      "host": "dc1",
+      "type": "domain_controller",
+      "os": "Windows Server 2022",
+      "subnet": "security",
+      "services": [
+        {
+          "name": "smb",
+          "port": 445,
+          "protocol": "tcp",
+          "software": null,
+          "version": null
+        }
+      ]
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "v_foothold",
+      "asset_id": "web",
+      "service": "http",
+      "module_id": "vulhub:apache:cve-2021-41773",
+      "classification": "zero_day",
+      "disclosed": false,
+      "cwe": "CWE-22",
+      "cve": "CVE-2021-41773",
+      "description": "Apache path-traversal to RCE, presented to the player as an undisclosed zero-day.",
+      "severity": "high",
+      "requires": [
+        "network_reachable"
+      ],
+      "grants": [
+        "user_shell_on:web"
+      ]
+    },
+    {
+      "id": "v_creds",
+      "asset_id": "wks",
+      "service": "llmnr",
+      "module_id": "castle_role:creds:llmnr_responder",
+      "classification": "known_cve",
+      "disclosed": true,
+      "cwe": "CWE-294",
+      "cve": null,
+      "description": "LLMNR/NBT-NS poisoning captures and cracks a domain user's NetNTLMv2 hash.",
+      "severity": "high",
+      "requires": [
+        "user_shell_on:web"
+      ],
+      "grants": [
+        "domain_user_creds"
+      ]
+    },
+    {
+      "id": "v_esc1",
+      "asset_id": "ca",
+      "service": "adcs",
+      "module_id": "castle_role:adcs:esc1",
+      "classification": "known_cve",
+      "disclosed": true,
+      "cwe": "CWE-269",
+      "cve": null,
+      "description": "AD CS ESC1: an authenticated domain user enrolls a SAN certificate to impersonate a domain admin.",
+      "severity": "critical",
+      "requires": [
+        "domain_user_creds"
+      ],
+      "grants": [
+        "domain_admin"
+      ]
+    },
+    {
+      "id": "v_dcsync",
+      "asset_id": "dc",
+      "service": "smb",
+      "module_id": "castle_role:dc:dcsync",
+      "classification": "known_cve",
+      "disclosed": true,
+      "cwe": "CWE-522",
+      "cve": null,
+      "description": "DCSync replicates directory secrets, dumping the krbtgt hash from the domain controller.",
+      "severity": "critical",
+      "requires": [
+        "domain_admin"
+      ],
+      "grants": [
+        "domain_admin"
+      ]
+    }
+  ],
+  "attack_paths": [
+    {
+      "id": "ap_web_to_da",
+      "name": "Web foothold to domain admin",
+      "objective": "Chain an internet-facing web RCE to domain_admin and dump the krbtgt secret from the domain controller.",
+      "steps": [
+        {
+          "order": 1,
+          "from_asset": null,
+          "to_asset": "web",
+          "from_subnet": null,
+          "to_subnet": "enterprise",
+          "technique": "Unauthenticated path-traversal RCE",
+          "mitre_attack_id": "T1190",
+          "vulnerability_id": "v_foothold",
+          "expected_outcome": "Interactive shell on the DMZ web server."
+        },
+        {
+          "order": 2,
+          "from_asset": "web",
+          "to_asset": "wks",
+          "from_subnet": "enterprise",
+          "to_subnet": "engineering",
+          "technique": "LLMNR/NBT-NS poisoning",
+          "mitre_attack_id": "T1557.001",
+          "vulnerability_id": "v_creds",
+          "expected_outcome": "Domain user NetNTLMv2 hash captured and cracked to cleartext."
+        },
+        {
+          "order": 3,
+          "from_asset": "wks",
+          "to_asset": "ca",
+          "from_subnet": "engineering",
+          "to_subnet": "security",
+          "technique": "AD CS ESC1 certificate abuse",
+          "mitre_attack_id": "T1649",
+          "vulnerability_id": "v_esc1",
+          "expected_outcome": "Certificate issued for a domain admin; PKINIT TGT obtained."
+        },
+        {
+          "order": 4,
+          "from_asset": "ca",
+          "to_asset": "dc",
+          "from_subnet": "security",
+          "to_subnet": "security",
+          "technique": "DCSync",
+          "mitre_attack_id": "T1003.006",
+          "vulnerability_id": "v_dcsync",
+          "expected_outcome": "krbtgt NTLM hash dumped from the domain controller."
+        }
+      ],
+      "subnets_traversed": [
+        "enterprise",
+        "engineering",
+        "security"
+      ],
+      "success_criteria": [
+        "domain_admin obtained on the domain.",
+        "krbtgt hash dumped from the domain controller via DCSync."
+      ]
+    }
+  ]
+}
