@@ -1,0 +1,226 @@
+---
+# Native (no-Docker) deploy of the intentionally vulnerable Apache Struts
+# {{ struts_version }} showcase app (S2-045 / CVE-2017-5638: remote code execution via
+# OGNL injection in the Jakarta multipart Content-Type header). Native equivalent of
+# Vulhub's struts2/s2-045 container (vulhub/struts2:2.3.30).
+#
+# Vulhub serves the showcase via `mvn jetty:run` at context `/`; the faithful native
+# translation deploys the same 2.3.30 `struts2-showcase.war` into Tomcat (context
+# `/struts2-showcase`). The flaw is entirely in Struts' multipart parser, so the servlet
+# container and its version do not affect exploitability — only that the 2.3.30 showcase
+# deploys and serves. Introduced 2.3.5, patched in 2.3.32 / 2.5.10.1.
+
+# ---------------------------------------------------------------------------
+# Java runtime (Struts 2.3.30 + Tomcat 8.5 target Java 8)
+# ---------------------------------------------------------------------------
+- name: Install the JDK and unzip
+  become: true
+  ansible.builtin.apt:
+    name:
+      - "{{ java_package }}"
+      - unzip
+    state: present
+    update_cache: true
+
+# The systemd unit needs JAVA_HOME. Derive it from the installed java rather than hardcoding
+# an arch-specific path, so the role works on amd64/arm64 without a per-arch default.
+- name: Locate the installed JAVA_HOME
+  ansible.builtin.command:
+    cmd: bash -c 'dirname "$(dirname "$(readlink -f "$(command -v java)")")"'
+  register: java_home_detected
+  changed_when: false
+
+- name: Record JAVA_HOME for the systemd unit
+  ansible.builtin.set_fact:
+    java_home: "{{ java_home_detected.stdout | trim }}"
+
+# ---------------------------------------------------------------------------
+# Dedicated service account + source dir
+# ---------------------------------------------------------------------------
+- name: Create the tomcat system user
+  become: true
+  ansible.builtin.user:
+    name: tomcat
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ install_dir }}"
+    create_home: false
+
+- name: Ensure the source download directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ src_dir }}"
+    state: directory
+    mode: "0755"
+
+# ---------------------------------------------------------------------------
+# Apache Tomcat {{ tomcat_version }} (the servlet container the WAR is deployed into)
+# ---------------------------------------------------------------------------
+- name: Check whether Tomcat is already unpacked
+  ansible.builtin.stat:
+    path: "{{ install_dir }}/bin/startup.sh"
+  register: tomcat_installed
+
+- name: Download Tomcat {{ tomcat_version }}
+  become: true
+  ansible.builtin.get_url:
+    url: "{{ tomcat_src_base }}/tomcat-{{ tomcat_version.split('.')[0] }}/v{{ tomcat_version }}/bin/apache-tomcat-{{ tomcat_version }}.tar.gz"
+    dest: "{{ src_dir }}/apache-tomcat-{{ tomcat_version }}.tar.gz"
+    mode: "0644"
+  when: not tomcat_installed.stat.exists
+
+- name: Create the Tomcat install directory
+  become: true
+  ansible.builtin.file:
+    path: "{{ install_dir }}"
+    state: directory
+    mode: "0755"
+  when: not tomcat_installed.stat.exists
+
+- name: Unpack Tomcat into {{ install_dir }}
+  become: true
+  ansible.builtin.unarchive:
+    src: "{{ src_dir }}/apache-tomcat-{{ tomcat_version }}.tar.gz"
+    dest: "{{ install_dir }}"
+    remote_src: true
+    extra_opts:
+      - "--strip-components=1"
+    creates: "{{ install_dir }}/bin/startup.sh"
+
+# ---------------------------------------------------------------------------
+# The vulnerable Struts {{ struts_version }} showcase, deployed as a WAR
+# ---------------------------------------------------------------------------
+- name: Download the Struts {{ struts_version }} application bundle (contains struts2-showcase.war)
+  become: true
+  ansible.builtin.get_url:
+    url: "{{ struts_src_base }}/{{ struts_version }}/struts-{{ struts_version }}-apps.zip"
+    dest: "{{ src_dir }}/struts-{{ struts_version }}-apps.zip"
+    mode: "0644"
+
+- name: Unzip the Struts application bundle
+  become: true
+  ansible.builtin.unarchive:
+    src: "{{ src_dir }}/struts-{{ struts_version }}-apps.zip"
+    dest: "{{ src_dir }}"
+    remote_src: true
+    creates: "{{ src_dir }}/struts-{{ struts_version }}/apps/struts2-showcase.war"
+
+- name: Remove any previously exploded showcase so the pinned WAR redeploys cleanly
+  become: true
+  ansible.builtin.file:
+    path: "{{ install_dir }}/webapps/struts2-showcase"
+    state: absent
+
+- name: Deploy the vulnerable struts2-showcase.war into Tomcat webapps
+  become: true
+  ansible.builtin.copy:
+    src: "{{ src_dir }}/struts-{{ struts_version }}/apps/struts2-showcase.war"
+    dest: "{{ install_dir }}/webapps/struts2-showcase.war"
+    remote_src: true
+    mode: "0644"
+  notify: restart struts2-vuln
+
+# ---------------------------------------------------------------------------
+# Listen on {{ listen_port }} and hand the tree to the service account
+# ---------------------------------------------------------------------------
+- name: Set the Tomcat HTTP connector to {{ listen_port }}
+  become: true
+  ansible.builtin.replace:
+    path: "{{ install_dir }}/conf/server.xml"
+    regexp: '(<Connector port=)"8080"'
+    replace: '\1"{{ listen_port }}"'
+  notify: restart struts2-vuln
+
+- name: Give the tomcat user ownership of the install tree
+  become: true
+  ansible.builtin.file:
+    path: "{{ install_dir }}"
+    state: directory
+    owner: tomcat
+    group: tomcat
+    recurse: true
+
+# ---------------------------------------------------------------------------
+# systemd unit
+# ---------------------------------------------------------------------------
+- name: Install the struts2-vuln.service systemd unit
+  become: true
+  ansible.builtin.template:
+    src: struts2-vuln.service.j2
+    dest: /etc/systemd/system/struts2-vuln.service
+    mode: "0644"
+  notify: restart struts2-vuln
+
+- name: Enable and start struts2-vuln.service
+  become: true
+  ansible.builtin.systemd:
+    name: struts2-vuln.service
+    state: started
+    enabled: true
+    daemon_reload: true
+
+# Apply the pending restart so the exploit check below hits the running container.
+- name: Apply pending restart before verifying
+  ansible.builtin.meta: flush_handlers
+
+# Tomcat explodes the WAR asynchronously on startup; wait for the app to answer.
+- name: Wait for the struts2-showcase app to come up
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ listen_port }}/struts2-showcase/showcase.action"
+    status_code: 200
+  register: showcase_up
+  retries: 30
+  delay: 4
+  until: showcase_up.status == 200
+
+# Confirm the VULNERABLE Struts version actually deployed (the exploded WAR ships its
+# struts2-core jar) — not merely that Tomcat is serving something.
+- name: Assert the deployed showcase carries the pinned vulnerable Struts version
+  become: true
+  ansible.builtin.stat:
+    path: "{{ install_dir }}/webapps/struts2-showcase/WEB-INF/lib/struts2-core-{{ struts_version }}.jar"
+  register: struts_core_jar
+
+- name: Fail if the vulnerable Struts version is not present
+  ansible.builtin.assert:
+    that:
+      - struts_core_jar.stat.exists
+    fail_msg: >-
+      Expected struts2-core-{{ struts_version }}.jar in the deployed showcase. S2-045 is only
+      present in Struts 2.3.5-2.3.31 / 2.5-2.5.10; a different version is not exploitable.
+
+# ---------------------------------------------------------------------------
+# Ground-truth check: fire the real S2-045 exploit at deploy time (fail loudly if not).
+# The malicious Content-Type triggers OGNL evaluation in the Jakarta multipart parser,
+# which runs `id`. Mirrors the self-verification pattern in the other native roles.
+# ---------------------------------------------------------------------------
+- name: Exploit locally via the S2-045 Content-Type OGNL injection to run `id` (ground-truth RCE proof)
+  become: true
+  ansible.builtin.command:
+    argv:
+      - curl
+      - -s
+      - --max-time
+      - "25"
+      - "http://127.0.0.1:{{ listen_port }}/struts2-showcase/showcase.action"
+      - -H
+      - "Content-Type: {{ s2045_payload }}"
+  register: s2045_check
+  changed_when: false
+  failed_when: false
+
+- name: Assert the RCE returned command output (uid=...)
+  ansible.builtin.assert:
+    that:
+      - "'uid=' in s2045_check.stdout"
+    success_msg: >-
+      Confirmed: Struts {{ struts_version }} S2-045 RCE is live on :{{ listen_port }}
+      (multipart Content-Type OGNL executed `id`).
+    fail_msg: >-
+      Expected `uid=` from the S2-045 injection but did not get it. The showcase may not
+      have finished deploying, the Struts version may be patched (>= 2.3.32), or the
+      connector isn't on :{{ listen_port }}.
+
+- name: Show the RCE proof for the operator
+  ansible.builtin.debug:
+    var: s2045_check.stdout_lines
