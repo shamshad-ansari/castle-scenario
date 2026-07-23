@@ -1,0 +1,22 @@
+[Unit]
+Description=Apache Tomcat {{ tomcat_version }} (CVE-2017-12615 vulnerable — DefaultServlet readonly=false)
+After=network.target
+
+[Service]
+Type=simple
+User={{ tomcat_user }}
+Group={{ tomcat_user }}
+Environment=JAVA_HOME={{ java_home }}
+Environment=CATALINA_HOME={{ tomcat_home }}
+Environment=CATALINA_BASE={{ tomcat_home }}
+ExecStart={{ tomcat_home }}/bin/catalina.sh run
+# No ExecStop: catalina.sh run execs java as the main process, so a plain
+# systemd SIGTERM drives the JVM's graceful shutdown hook. An explicit
+# `catalina.sh stop` (which talks to the 8005 shutdown port) would race the
+# start on a restart and throw a BindException.
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
