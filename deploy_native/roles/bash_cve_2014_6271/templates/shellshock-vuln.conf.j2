@@ -1,0 +1,25 @@
+# Vulnerable Shellshock wiring (CVE-2014-6271), served by the distro Apache. Native equivalent
+# of Vulhub's bash/CVE-2014-6271 container. CASTLE lab only.
+#
+# The flaw is in bash, reached through CGI: Apache (mod_cgid) runs {{ docroot }}/victim.cgi,
+# whose shebang points at the source-built vulnerable bash, and passes every request header in
+# as an environment variable (User-Agent -> HTTP_USER_AGENT). A vulnerable bash imports a header
+# value shaped like a function definition and executes the trailing command — the CVE. No
+# mod_actions is needed (unlike the php-cgi role): the injection rides CGI env vars, which
+# mod_cgid sets on its own.
+#
+# This file is Included at server scope, so the global Listen lives here (outside the vhost).
+Listen {{ listen_port }}
+
+<VirtualHost *:{{ listen_port }}>
+    DocumentRoot {{ docroot }}
+
+    <Directory "{{ docroot }}">
+        # Execute .cgi files here (victim.cgi + safe.cgi); Indexes so visiting / lists them,
+        # matching the Vulhub landing page.
+        Options +ExecCGI +Indexes
+        AddHandler cgi-script .cgi
+        AllowOverride None
+        Require all granted
+    </Directory>
+</VirtualHost>

@@ -1,0 +1,49 @@
+---
+# Bash version built from source and used as the CGI interpreter. Vulhub's bash/CVE-2014-6271
+# ships bash 4.3.0 (image vulhub/bash:4.3.0-with-httpd) as the vulnerable "victim.cgi" shell.
+# Shellshock (CVE-2014-6271) affects the bash function-import parser and was fixed by the
+# bash43-025 patch, so ANY unpatched 4.3 (patchlevel 0) is vulnerable. The GNU release tarball
+# is bash-4.3.tar.gz; Vulhub labels the same build "4.3.0". The role does NOT assert on a
+# version string alone — it fires the canonical env-var function-import probe (see below) to
+# prove the built bash actually executes the injected command. This is the knob that carries
+# the vuln: rebuild from a patched line (>= 4.3 patch 25) and it is no longer exploitable.
+bash_version: "4.3"
+
+# Where the vulnerable bash is compiled/installed. Kept off the distro bash paths (/bin/bash
+# stays the patched system shell — that is what safe.cgi uses) so the two never collide. The
+# vulnerable interpreter is reached only through victim.cgi's shebang.
+bash_prefix: /usr/local/bash-4.3.0-vuln
+
+# DocumentRoot for the vulnerable app. Vulhub mounts victim.cgi + safe.cgi into /var/www/html
+# and serves them as CGI scripts; the native role does the same.
+docroot: /var/www/html
+
+# Port the vulnerable server listens on (Vulhub maps container :80 -> host :8080).
+listen_port: 8080
+
+# Base URL for the GNU bash source tarball. ftp.gnu.org keeps every historical release.
+bash_src_base: "https://ftp.gnu.org/gnu/bash/"
+
+# Directory to download/unpack/build the bash source in.
+src_dir: /usr/local/src
+
+# Compiler flags for building 2014-era bash with a modern (gcc 13/14) toolchain. gcc 14 makes
+# implicit-function-declaration / implicit-int hard errors, which can break both configure's
+# feature tests and the old C sources; downgrading them to warnings and restoring -fcommon lets
+# bash 4.3 build cleanly. Same knob the php-cgi role uses for its 2012 source (ADR 0003 §3).
+bash_build_cflags: "-O2 -fcommon -Wno-implicit-function-declaration -Wno-implicit-int -Wno-error"
+
+# Marker printed by the deploy-time "is this bash actually vulnerable?" probe. The probe sets an
+# environment variable whose value is a Shellshock function definition; a vulnerable bash parses
+# it on startup and runs the trailing command (echoing this marker). A patched bash does not.
+shellshock_probe_marker: "CASTLE_SHELLSHOCK_VULNERABLE"
+
+# The CVE-2014-6271 exploit. Any CGI request header becomes an environment variable (User-Agent
+# -> HTTP_USER_AGENT); a vulnerable bash importing that env var as a function definition runs the
+# trailing command. The two leading `echo`s emit the blank line that terminates the CGI headers,
+# so `id`'s output lands in the response body. Success signal: `uid=`. Change /usr/bin/id to run
+# something else.
+shellshock_exploit_ua: '() { :;}; echo; echo; /usr/bin/id'
+
+# CGI script the exploit targets (the one whose shebang points at the vulnerable bash).
+shellshock_target_cgi: /victim.cgi
