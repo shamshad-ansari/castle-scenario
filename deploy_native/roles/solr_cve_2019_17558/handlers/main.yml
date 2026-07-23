@@ -1,0 +1,8 @@
+---
+- name: restart solr-vuln
+  become: true
+  ansible.builtin.systemd:
+    name: solr-vuln.service
+    state: restarted
+    enabled: true
+    daemon_reload: true

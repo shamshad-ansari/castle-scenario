@@ -1,0 +1,24 @@
+[Unit]
+Description=Apache Solr {{ solr_version }} (CVE-2019-17558 vulnerable — Config API can enable the Velocity response writer → SSTI RCE)
+After=network.target
+
+[Service]
+Type=simple
+User={{ solr_user }}
+Group={{ solr_user }}
+Environment=JAVA_HOME={{ java_home }}
+Environment=SOLR_HOME={{ solr_home }}/server/solr
+# Solr's start script aborts on low open-file / max-process ulimits. On a bare VM
+# these are usually fine, but disable the hard check so the unit starts reliably
+# regardless of the host's limits (matches the container defaults).
+Environment=SOLR_ULIMIT_CHECKS=false
+# `bin/solr start -f` runs Solr in the foreground and execs the JVM, so a plain
+# systemd SIGTERM drives the JVM shutdown. No ExecStop is needed (an explicit
+# `bin/solr stop` would race a restart, same failure mode as the Tomcat role).
+ExecStart={{ solr_home }}/bin/solr start -f -p {{ listen_port }}
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
