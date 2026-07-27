@@ -1,0 +1,17 @@
+# Vulnerable ThinkPHP {{ thinkphp_version }} site (RCE via invokefunction).
+# Native equivalent of Vulhub's thinkphp/5-rce container. CASTLE lab only.
+Listen {{ listen_port }}
+
+<VirtualHost *:{{ listen_port }}>
+    DocumentRoot {{ app_dir }}/public
+
+    <Directory {{ app_dir }}/public>
+        Options -Indexes +FollowSymLinks
+        AllowOverride All
+        Require all granted
+        DirectoryIndex index.php
+    </Directory>
+
+    ErrorLog ${APACHE_LOG_DIR}/{{ site_name }}-error.log
+    CustomLog ${APACHE_LOG_DIR}/{{ site_name }}-access.log combined
+</VirtualHost>

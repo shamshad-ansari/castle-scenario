@@ -1,0 +1,17 @@
+# Vulnerable phpMyAdmin {{ phpmyadmin_version }} site (LFI via index.php `target`, CVE-2018-12613).
+# Native equivalent of Vulhub's phpmyadmin/CVE-2018-12613 container. CASTLE lab only.
+Listen {{ listen_port }}
+
+<VirtualHost *:{{ listen_port }}>
+    DocumentRoot {{ app_dir }}
+
+    <Directory {{ app_dir }}>
+        Options -Indexes +FollowSymLinks
+        AllowOverride All
+        Require all granted
+        DirectoryIndex index.php
+    </Directory>
+
+    ErrorLog ${APACHE_LOG_DIR}/{{ site_name }}-error.log
+    CustomLog ${APACHE_LOG_DIR}/{{ site_name }}-access.log combined
+</VirtualHost>

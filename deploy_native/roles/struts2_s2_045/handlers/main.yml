@@ -1,0 +1,8 @@
+---
+- name: restart struts2-vuln
+  become: true
+  ansible.builtin.systemd:
+    name: struts2-vuln.service
+    state: restarted
+    enabled: true
+    daemon_reload: true
