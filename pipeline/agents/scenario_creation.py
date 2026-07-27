@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Union
 
 from pipeline.corpus.base import CorpusProvider, VulnRecord
-from pipeline.schema.models import Scenario, ScenarioRequest
+from pipeline.schema.models import Scenario, ScenarioRequest, Topology
 from pipeline.topology.catalog import (
     BASE_TEMPLATES,
     FLAVOR_CATALOG,
@@ -150,15 +150,50 @@ def _catalog_block() -> str:
     )
 
 
+def _topology_block(topology: Topology) -> str:
+    """Render a fixed, externally-provided topology so the model can bind assets to its real
+    hosts/subnets without re-emitting (or altering) the topology itself."""
+    return json.dumps(
+        {
+            "base_template": topology.base_template,
+            "cloud_config": topology.cloud_config,
+            "hosts": [
+                {
+                    "name": h.name,
+                    "subnets": h.subnets,
+                    "image": h.image,
+                    "roles": [r.name for r in h.roles],
+                }
+                for h in topology.hosts
+            ],
+            "subnets": [s.name for s in topology.subnets],
+        },
+        indent=2,
+    )
+
+
+# The one topology rule that differs between "agent designs the topology" and "topology is
+# supplied by RAMPART". Swapped into SYSTEM_PROMPT at the {topology_rule} marker.
+_TOPOLOGY_RULE_TEMPLATE = (
+    "Parameterize ONE of the provided base templates. Do not invent topologies. Only use "
+    "subnets that the chosen base template provides, and only roles, images, and flavors from "
+    "the provided catalogs."
+)
+_TOPOLOGY_RULE_FIXED = (
+    "A FIXED topology is provided in the user message. Do NOT invent, add, remove, or rename "
+    "its hosts or subnets, and do not pick a base template — bind every asset only to hosts and "
+    "subnets that already exist in that fixed topology. The topology itself is supplied for you; "
+    "you choose only the services, vulnerabilities, and attack paths placed on those hosts."
+)
+
+
 SYSTEM_PROMPT = """\
 You are the Scenario Creation Agent in a closed-loop cyber-range pipeline. You turn a \
 natural-language request into a concrete, deployable, machine-readable scenario for an \
 OpenStack-emulated enterprise/OT network.
 
 How you must work:
-- Parameterize ONE of the provided base templates. Do not invent topologies. Only use \
-subnets that the chosen base template provides, and only roles, images, and flavors from \
-the provided catalogs.
+- {topology_rule}
 - Bind every asset to a topology host. Put each vulnerability on a service that actually \
 exists on its asset. Add that service to the asset if needed.
 - Draw vulnerabilities from the provided corpus candidates. Each vulnerability's \
@@ -241,6 +276,7 @@ class ScenarioCreationAgent:
         request: Union[str, ScenarioRequest],
         *,
         feedback: Optional[Sequence[str]] = None,
+        topology: Optional[Topology] = None,
     ) -> ScenarioResult:
         """Create a scenario from a request.
 
@@ -248,6 +284,14 @@ class ScenarioCreationAgent:
             request: Either raw natural-language text or a pre-parsed `ScenarioRequest`.
             feedback: Problems from a previous attempt or from the Evaluation Agent (the
                 closed-loop channel). Folded into the first generation attempt.
+            topology: An externally-designed topology (e.g. parsed from a RAMPART
+                ``openstack_config_generator`` YAML via
+                [`load_rampart_yaml`][pipeline.topology.rampart.load_rampart_yaml]). When given,
+                the agent skips base-template selection and only generates assets,
+                vulnerabilities, and attack paths bound to this topology's hosts/subnets. The
+                provided topology is authoritative: it is copied verbatim into the result, so
+                the model cannot alter it (any asset that references a host outside it fails
+                validation and triggers the repair loop).
         """
         req = request if isinstance(request, ScenarioRequest) else self.parse_request(request)
 
@@ -256,7 +300,7 @@ class ScenarioCreationAgent:
         )
         candidate_ids = [c.record_id for c in candidates]
 
-        user_msg = self._initial_user_message(req, candidates, feedback)
+        user_msg = self._initial_user_message(req, candidates, feedback, topology=topology)
         messages = [{"role": "user", "content": user_msg}]
 
         scenario: Optional[Scenario] = None
@@ -264,8 +308,15 @@ class ScenarioCreationAgent:
         attempts = 0
 
         for attempts in range(1, self.max_repair_attempts + 1):
-            scenario = self._generate(messages)
-            problems = validate_scenario(scenario, self.corpus)
+            scenario = self._generate(messages, topology=topology)
+            if topology is not None:
+                # The supplied topology is authoritative — overwrite whatever the model emitted
+                # so the topology can never drift, while assets/vulns/paths are still validated
+                # (and repaired) against it.
+                scenario = scenario.model_copy(update={"topology": topology})
+            problems = validate_scenario(
+                scenario, self.corpus, topology_provided=topology is not None
+            )
             if not problems:
                 break
             if attempts < self.max_repair_attempts:
@@ -286,7 +337,15 @@ class ScenarioCreationAgent:
         )
 
     # -- internals ----------------------------------------------------------- #
-    def _generate(self, messages, parse_retries: int = 2) -> Scenario:
+    @staticmethod
+    def _system_prompt(topology: Optional[Topology]) -> str:
+        """SYSTEM_PROMPT with the topology rule selected for the current mode."""
+        rule = _TOPOLOGY_RULE_FIXED if topology is not None else _TOPOLOGY_RULE_TEMPLATE
+        return SYSTEM_PROMPT.replace("{topology_rule}", rule)
+
+    def _generate(
+        self, messages, parse_retries: int = 2, *, topology: Optional[Topology] = None
+    ) -> Scenario:
         """Generate one scenario as JSON and validate it with Pydantic.
 
         The full Scenario schema is too large for the API's strict structured-output grammar
@@ -296,11 +355,12 @@ class ScenarioCreationAgent:
         """
         convo = list(messages)
         last_err = ""
+        system = self._system_prompt(topology) + "\n\n" + self._schema_instruction()
         for attempt in range(parse_retries + 1):
             resp = self.client.messages.create(
                 model=self.model,
                 max_tokens=16000,
-                system=SYSTEM_PROMPT + "\n\n" + self._schema_instruction(),
+                system=system,
                 messages=convo,
             )
             text = "".join(b.text for b in resp.content if b.type == "text")
@@ -334,17 +394,33 @@ class ScenarioCreationAgent:
         req: ScenarioRequest,
         candidates: Sequence[VulnRecord],
         feedback: Optional[Sequence[str]],
+        *,
+        topology: Optional[Topology] = None,
     ) -> str:
-        parts = [
-            "## Request (structured knobs)",
-            req.model_dump_json(indent=2),
-            "",
-            "## Deployable catalog (base templates, roles, images, flavors)",
-            _catalog_block(),
-            "",
-            "## Corpus candidates (choose vulnerabilities from these record_ids)",
-            _candidate_block(candidates),
-        ]
+        if topology is not None:
+            # Fixed-topology mode: show the real hosts/subnets to bind to, not the base-template
+            # catalog (the agent isn't choosing a topology here).
+            parts = [
+                "## Request (structured knobs)",
+                req.model_dump_json(indent=2),
+                "",
+                "## FIXED topology — bind assets ONLY to these hosts and subnets; do not modify it",
+                _topology_block(topology),
+                "",
+                "## Corpus candidates (choose vulnerabilities from these record_ids)",
+                _candidate_block(candidates),
+            ]
+        else:
+            parts = [
+                "## Request (structured knobs)",
+                req.model_dump_json(indent=2),
+                "",
+                "## Deployable catalog (base templates, roles, images, flavors)",
+                _catalog_block(),
+                "",
+                "## Corpus candidates (choose vulnerabilities from these record_ids)",
+                _candidate_block(candidates),
+            ]
         if feedback:
             parts += [
                 "",

@@ -1,0 +1,56 @@
+# Example RAMPART openstack_config_generator output, consumable by:
+#   python -m pipeline.run_scenario_creation --topology pipeline/examples/rampart_topology.yaml ...
+#
+# Shape note: this is the Heat `generator` MAP shape (hosts/subnets keyed by name) — the exact
+# output of RAMPART's openstack_config_generator plugin, and the exact input to
+# pipeline.topology.rampart.load_rampart_yaml (the inverse of topology.to_heat_dict).
+#
+# `base_template` / `cloud_config` are optional top-level keys recorded on the Topology; they are
+# informational in topology-provided mode (the base-template catalog check is skipped).
+type: generator
+base_template: rampart-ad-ot-example
+cloud_config: vandy-kw
+hosts:
+  dc1:
+    image: win2k22
+    flavor: large_flavor
+    subnet: enterprise
+    roles:
+      windows: []
+      domain_controller: [primary]
+  ws1:
+    image: client_24_04_image
+    flavor: small_flavor
+    subnet: enterprise
+    roles:
+      linux: []
+      ssh: []
+  plc1:
+    image: bare_ubuntu22
+    flavor: small_flavor
+    subnet: ot
+    roles:
+      linux: []
+      plc: []
+  opnsense-ot:
+    image: opnsense_image
+    flavor: small_flavor
+    subnet_list: [enterprise, ot]
+    is_router: true
+    roles:
+      opnsense: [ot]
+  coordinator:
+    image: bare_ubuntu22
+    flavor: small_flavor
+    subnet: enterprise
+    floating_ip: true
+    master: true
+    roles:
+      linux: []
+subnets:
+  enterprise:
+    router_table:
+      ot: opnsense-ot
+  ot:
+    router_table:
+      enterprise: opnsense-ot

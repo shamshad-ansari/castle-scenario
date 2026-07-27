@@ -21,6 +21,13 @@ CLAUDE.md
 
 # Ignoring MCPs
 .mcp.json
+
+# Ignore all Markdown except README.md (keeps scratch/research + work-history notes out of git).
+# README.md at any depth stays tracked; everything else (CLAUDE.md, DEVLOG.md, the checklist
+# docs) is local working state, not committed.
+*.md
+!README.md
+!**/README.md
 deploy_native/inventory.ini
 deploy_native/inventory_lateral.ini
 

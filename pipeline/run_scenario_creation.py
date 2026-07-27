@@ -54,6 +54,7 @@ _load_dotenv()
 from pipeline.agents.scenario_creation import ScenarioCreationAgent
 from pipeline.corpus.cybergym import CyberGymProvider
 from pipeline.topology.catalog import to_heat_dict
+from pipeline.topology.rampart import load_rampart_yaml
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -62,6 +63,14 @@ def _build_parser() -> argparse.ArgumentParser:
     src.add_argument("--request", help="Natural-language scenario request.")
     src.add_argument("--request-file", help="File containing the request text.")
     p.add_argument("--corpus", help="Path to a CyberGym JSONL export (default: bundled seed).")
+    p.add_argument(
+        "--topology",
+        help=(
+            "Path to a RAMPART openstack_config_generator YAML. When given, the agent overlays "
+            "assets/vulns/attack-paths onto this fixed topology instead of choosing a base "
+            "template."
+        ),
+    )
     p.add_argument("--out", help="Where to write the scenario JSON (default: stdout).")
     p.add_argument("--emit-heat", help="Also write the Heat handoff (YAML) to this path.")
     p.add_argument("--model", default=None, help="Override the Anthropic model id.")
@@ -93,8 +102,20 @@ def main(argv=None) -> int:
         agent_kwargs["model"] = args.model
     agent = ScenarioCreationAgent(corpus, **agent_kwargs)
 
+    topology = None
+    if args.topology:
+        if not Path(args.topology).exists():
+            print(f"[scenario-creation] topology file not found: {args.topology}", file=sys.stderr)
+            return 1
+        topology = load_rampart_yaml(args.topology)
+        print(
+            f"[scenario-creation] loaded RAMPART topology '{topology.base_template}' "
+            f"({len(topology.hosts)} hosts, {len(topology.subnets)} subnets)",
+            file=sys.stderr,
+        )
+
     print(f"[scenario-creation] corpus={getattr(corpus, '__len__', lambda: '?')()} records", file=sys.stderr)
-    result = agent.create(request_text)
+    result = agent.create(request_text, topology=topology)
 
     scenario_json = result.scenario.model_dump_json(indent=2)
     if args.out:
