@@ -1,0 +1,19 @@
+# 3-host lateral-movement inventory. Copy to inventory_lateral.ini and fill in
+# the floating/reachable IPs of the three provisioned VMs.
+#
+# ansible_user/key here are the DEPLOY credentials (how Ansible provisions each
+# box), NOT the in-scenario attacker credentials.
+
+[attacker]      # host A — the operator's initial foothold
+hostA ansible_host=10.0.0.10
+
+[web]           # host B — Apache 2.4.49 RCE on :8000 + planted hop key
+web1 ansible_host=10.0.0.11
+
+[apptier]       # host C — stolen-key SSH target + NOPASSWD sudo privesc
+app2 ansible_host=10.0.0.12
+
+[all:vars]
+ansible_user=ubuntu
+ansible_ssh_private_key_file=../.secrets/task1-key.pem
+ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'

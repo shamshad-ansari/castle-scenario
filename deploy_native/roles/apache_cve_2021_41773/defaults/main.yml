@@ -1,0 +1,15 @@
+---
+# Apache httpd version to build from source (the vulnerable release).
+httpd_version: "2.4.49"
+
+# Where httpd is compiled/installed. Matches the Vulhub container layout.
+install_prefix: /usr/local/apache2
+
+# Port the vulnerable server listens on.
+listen_port: 8080
+
+# Base URL for the Apache source archive.
+httpd_src_base: "https://archive.apache.org/dist/httpd/"
+
+# Directory to unpack/build the source in.
+src_dir: /usr/local/src

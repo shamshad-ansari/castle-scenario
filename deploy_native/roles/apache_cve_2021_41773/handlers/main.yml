@@ -1,0 +1,7 @@
+---
+- name: restart apache-vuln
+  become: true
+  ansible.builtin.systemd:
+    name: apache-vuln.service
+    state: restarted
+    daemon_reload: true

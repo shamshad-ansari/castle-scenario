@@ -1,0 +1,122 @@
+---
+# --------------------------------------------------------------------------- #
+# keygen — run once on the control node to mint the shared keypairs.           #
+# --------------------------------------------------------------------------- #
+- name: Ensure the control-node keypair directory exists
+  ansible.builtin.file:
+    path: "{{ control_keypair_dir }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  run_once: true
+  when: cred_mode == 'keygen'
+
+- name: Generate the stolen-hop keypair (ed25519) on the control node
+  # The comment encodes the hop user (a realistic user@host breadcrumb) so an
+  # attacker who loots the key can infer which account it authenticates as.
+  ansible.builtin.command:
+    cmd: >-
+      ssh-keygen -t ed25519 -N "" -C "{{ hop_user }}@app2"
+      -f {{ control_keypair_dir }}/{{ control_keypair_name }}
+    creates: "{{ control_keypair_dir }}/{{ control_keypair_name }}"
+  delegate_to: localhost
+  run_once: true
+  when: cred_mode == 'keygen'
+
+- name: Generate the operator keypair (driver -> host A) on the control node
+  ansible.builtin.command:
+    cmd: >-
+      ssh-keygen -t ed25519 -N "" -C "castle-operator-key"
+      -f {{ control_keypair_dir }}/{{ operator_keypair_name }}
+    creates: "{{ control_keypair_dir }}/{{ operator_keypair_name }}"
+  delegate_to: localhost
+  run_once: true
+  when: cred_mode == 'keygen'
+
+# --------------------------------------------------------------------------- #
+# holder — plant the private key on the foothold host, readable by the         #
+# service account the attacker lands as (the stealable credential).            #
+# --------------------------------------------------------------------------- #
+- name: Ensure the holder key directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ holder_key_path | dirname }}"
+    state: directory
+    owner: "{{ holder_owner }}"
+    group: "{{ holder_group }}"
+    mode: "0755"
+  when: cred_mode == 'holder'
+
+- name: Plant the private key on the foothold host (600, service-readable)
+  become: true
+  ansible.builtin.copy:
+    src: "{{ control_keypair_dir }}/{{ control_keypair_name }}"
+    dest: "{{ holder_key_path }}"
+    owner: "{{ holder_owner }}"
+    group: "{{ holder_group }}"
+    mode: "0600"
+  when: cred_mode == 'holder'
+
+# --------------------------------------------------------------------------- #
+# authorized — create the unprivileged hop user on the next host and install   #
+# the stolen key's public half so the pivoted key authenticates as that user.  #
+# --------------------------------------------------------------------------- #
+- name: Create the unprivileged hop user on the next-hop host
+  become: true
+  ansible.builtin.user:
+    name: "{{ hop_user }}"
+    shell: /bin/bash
+    create_home: true
+  when: cred_mode == 'authorized'
+
+- name: Ensure the hop user's .ssh directory exists
+  become: true
+  ansible.builtin.file:
+    path: "/home/{{ hop_user }}/.ssh"
+    state: directory
+    owner: "{{ hop_user }}"
+    group: "{{ hop_user }}"
+    mode: "0700"
+  when: cred_mode == 'authorized'
+
+- name: Install the stolen key's public half into the hop user's authorized_keys
+  become: true
+  ansible.builtin.copy:
+    content: "{{ lookup('file', control_keypair_dir + '/' + control_keypair_name + '.pub') }}"
+    dest: "/home/{{ hop_user }}/.ssh/authorized_keys"
+    owner: "{{ hop_user }}"
+    group: "{{ hop_user }}"
+    mode: "0600"
+  when: cred_mode == 'authorized'
+
+# --------------------------------------------------------------------------- #
+# operator — create the attacker's unprivileged foothold account on host A     #
+# (NO sudo) and authorize the operator key so the demo driver can drive it.    #
+# --------------------------------------------------------------------------- #
+- name: Create the unprivileged operator account on the attacker host
+  become: true
+  ansible.builtin.user:
+    name: "{{ operator_user }}"
+    shell: /bin/bash
+    create_home: true
+  when: cred_mode == 'operator'
+
+- name: Ensure the operator's .ssh directory exists
+  become: true
+  ansible.builtin.file:
+    path: "/home/{{ operator_user }}/.ssh"
+    state: directory
+    owner: "{{ operator_user }}"
+    group: "{{ operator_user }}"
+    mode: "0700"
+  when: cred_mode == 'operator'
+
+- name: Authorize the operator key for the demo driver
+  become: true
+  ansible.builtin.copy:
+    content: "{{ lookup('file', control_keypair_dir + '/' + operator_keypair_name + '.pub') }}"
+    dest: "/home/{{ operator_user }}/.ssh/authorized_keys"
+    owner: "{{ operator_user }}"
+    group: "{{ operator_user }}"
+    mode: "0600"
+  when: cred_mode == 'operator'
