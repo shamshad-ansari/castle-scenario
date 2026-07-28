@@ -1,0 +1,10 @@
+# Vulnerability-Module Library — seed set. One atomic ModuleRecord per line.
+#
+# Each module is deployable by the Deployment Agent AND exploitable with its documented
+# ground_truth_exploit. Under the native pivot (ADR 0013) a module's deploy_method.ref names an
+# existing role under deploy_native/roles/ (e.g. "apache_cve_2021_41773"); native_service kinds
+# also carry the listening `port`.
+#
+# S1 ships the deploy spine with NO new vulnerability: no native module rows are authored here.
+# The first native_service module (Apache 2.4.49) lands in S2, the sudo_nopasswd native_config
+# module in S5. Until then the pipeline is exercised offline via InMemoryModuleProvider.

@@ -192,11 +192,23 @@ class Exploit(BaseModel):
 
 
 class Vulnerability(BaseModel):
-    """A vulnerability placed on a specific asset+service, drawn from the corpus."""
+    """A vulnerability placed on a specific asset+service, drawn from the corpus.
+
+    ``module_id`` optionally links the placed vulnerability to a record in the
+    Vulnerability-Module Library (``pipeline.modules``), which owns the deploy method and
+    ground-truth exploit. The Deployment Agent reads it to resolve how the vulnerability is
+    stood up (under ADR 0013, an Ansible role via a ``native_service`` / ``native_config``
+    deploy method); the descriptive ``exploit`` block below stays for the player-facing export.
+    It is optional so purely descriptive scenarios (no backing library module) still validate.
+    """
 
     id: str = Field(..., description="Stable vuln ID referenced by attack steps.")
     asset_id: str = Field(..., description="Asset this vulnerability lives on.")
     service: str = Field(..., description="Name of the service on that asset which is vulnerable.")
+    module_id: Optional[str] = Field(
+        None,
+        description="ID of the library module that realizes this vuln (deploy method + ground-truth exploit).",
+    )
     classification: VulnClassification
     cwe: Optional[str] = Field(None, description="CWE identifier, e.g. 'CWE-787'.")
     cve: Optional[str] = Field(None, description="CVE ID for known vulns; null for zero-days.")
